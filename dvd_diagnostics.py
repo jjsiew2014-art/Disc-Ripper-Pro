@@ -1,6 +1,6 @@
 """
 dvd_diagnostics.py - Persistent DVD Scan Diagnostics & Crash-Resilient Session Tracking
-Part of Disc Ripper Pro v2.0.4
+Part of Disc Ripper Pro v2.0.5
 
 Provides microsecond-timestamped, disk-synced diagnostic logging and session markers
 to capture evidence before unexpected system termination or optical drive driver faults.
@@ -59,7 +59,7 @@ def get_system_diagnostic_info(
         "timestamp": datetime.now().isoformat(),
         "application": {
             "name": "Disc Ripper Pro",
-            "version": "2.0.4",
+            "version": "2.0.5",
             "is_frozen": getattr(sys, "frozen", False),
             "executable": sys.executable,
         },
@@ -246,7 +246,7 @@ class DVDScanDiagnosticSession:
         self,
         drive_path: str,
         scanner_mode: str = "auto",
-        app_version: str = "2.0.4",
+        app_version: str = "2.0.5",
         hb_path: Optional[str] = None,
         ffmpeg_path: Optional[str] = None,
         ffprobe_path: Optional[str] = None,
@@ -865,7 +865,7 @@ class DiscHealthReport:
     dependencies: Dict[str, Any] = field(default_factory=dict)
     report_id: str = field(default_factory=lambda: f"health_{datetime.now().strftime('%Y%m%d_%H%M%S')}")
     timestamp: str = field(default_factory=lambda: datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
-    app_version: str = "2.0.4"
+    app_version: str = "2.0.5"
     os_info: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
@@ -977,7 +977,7 @@ def run_disc_health_check(
     if check_cancelled():
         return DiscHealthReport(
             report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+            app_version="2.0.5", os_info=os_info_str, source_path=source_path,
             media_type="Unknown", mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
             summary="健康檢查已被使用者取消。" if is_tw else ("健康检查已被用户取消。" if is_cn else "Health check was cancelled by user."),
             duration_sec=0.0, disc_info={}, checks=[CheckItem("Operation", CheckStatus.INCONCLUSIVE, "Cancelled before start", 0.0)],
@@ -1005,7 +1005,7 @@ def run_disc_health_check(
         ))
         return DiscHealthReport(
             report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+            app_version="2.0.5", os_info=os_info_str, source_path=source_path,
             media_type="Unknown", mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
             summary="無法判定光碟健康狀態，因為未指定光碟來源。" if is_tw else ("无法确定光盘健康状态，因为未指定光盘来源。" if is_cn else "Health status is inconclusive because no source drive or folder was specified."),
             duration_sec=round(time.time() - start_t, 2), disc_info={}, checks=checks,
@@ -1034,7 +1034,7 @@ def run_disc_health_check(
                 ))
                 return DiscHealthReport(
                     report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+                    app_version="2.0.5", os_info=os_info_str, source_path=source_path,
                     media_type="Empty Drive", mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
                     summary="光碟機未就緒或托盤中無光碟，無法執行健康檢查。" if is_tw else ("光驱未就绪或托盘中无光盘，无法执行健康检查。" if is_cn else "The optical drive is not ready or has no disc inserted."),
                     duration_sec=round(time.time() - start_t, 2), disc_info={"drive": source_path}, checks=checks,
@@ -1060,7 +1060,7 @@ def run_disc_health_check(
             ))
             return DiscHealthReport(
                 report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+                app_version="2.0.5", os_info=os_info_str, source_path=source_path,
                 media_type="Inaccessible", mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
                 summary="來源路徑不存在或無法存取。" if is_tw else ("来源路径不存在或无法访问。" if is_cn else "The source path does not exist or cannot be accessed."),
                 duration_sec=round(time.time() - start_t, 2), disc_info={}, checks=checks,
@@ -1093,7 +1093,7 @@ def run_disc_health_check(
             ))
             return DiscHealthReport(
                 report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+                app_version="2.0.5", os_info=os_info_str, source_path=source_path,
                 media_type="Unreadable", mode=mode, overall_status=HealthStatus.PROBLEMS,
                 summary="光碟發生硬體 I/O 讀取錯誤，無法讀取檔案系統根目錄。" if is_tw else ("光盘发生硬件 I/O 读取错误，无法读取文件系统根目录。" if is_cn else "Hardware I/O read error encountered while accessing the disc filesystem."),
                 duration_sec=round(time.time() - start_t, 2), disc_info={}, checks=checks,
@@ -1111,7 +1111,7 @@ def run_disc_health_check(
             ))
             return DiscHealthReport(
                 report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+                app_version="2.0.5", os_info=os_info_str, source_path=source_path,
                 media_type="Inaccessible", mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
                 summary=f"存取光碟時發生錯誤: {exc}", duration_sec=round(time.time() - start_t, 2),
                 disc_info={}, checks=checks, findings=findings, dependencies=deps, limitations=[],
@@ -1121,7 +1121,7 @@ def run_disc_health_check(
     if check_cancelled():
         return DiscHealthReport(
             report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+            app_version="2.0.5", os_info=os_info_str, source_path=source_path,
             media_type="Unknown", mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
             summary="健康檢查已被使用者取消。" if is_tw else "健康检查已被用户取消。", duration_sec=round(time.time() - start_t, 2),
             disc_info={}, checks=checks, findings=[], dependencies=deps, limitations=["使用者中止。"],
@@ -1188,7 +1188,7 @@ def run_disc_health_check(
     if check_cancelled():
         return DiscHealthReport(
             report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+            app_version="2.0.5", os_info=os_info_str, source_path=source_path,
             media_type=media_type, mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
             summary="健康檢查已被使用者取消。" if is_tw else "健康检查已被用户取消。", duration_sec=round(time.time() - start_t, 2),
             disc_info=disc_info, checks=checks, findings=findings, dependencies=deps, limitations=["使用者中止。"],
@@ -1334,7 +1334,7 @@ def run_disc_health_check(
     if check_cancelled():
         return DiscHealthReport(
             report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+            app_version="2.0.5", os_info=os_info_str, source_path=source_path,
             media_type=media_type, mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
             summary="健康檢查已被使用者取消。" if is_tw else "健康检查已被用户取消。", duration_sec=round(time.time() - start_t, 2),
             disc_info=disc_info, checks=checks, findings=findings, dependencies=deps, limitations=["使用者中止。"],
@@ -1441,7 +1441,7 @@ def run_disc_health_check(
     if check_cancelled():
         return DiscHealthReport(
             report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+            app_version="2.0.5", os_info=os_info_str, source_path=source_path,
             media_type=media_type, mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
             summary="健康檢查已被使用者取消。" if is_tw else "健康检查已被用户取消。", duration_sec=round(time.time() - start_t, 2),
             disc_info=disc_info, checks=checks, findings=findings, dependencies=deps, limitations=["使用者中止。"],
@@ -1498,7 +1498,7 @@ def run_disc_health_check(
         if check_cancelled():
             return DiscHealthReport(
                 report_id=report_id, timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                app_version="2.0.4", os_info=os_info_str, source_path=source_path,
+                app_version="2.0.5", os_info=os_info_str, source_path=source_path,
                 media_type=media_type, mode=mode, overall_status=HealthStatus.INCONCLUSIVE,
                 summary="健康檢查已被使用者取消。" if is_tw else "健康检查已被用户取消。", duration_sec=round(time.time() - start_t, 2),
                 disc_info=disc_info, checks=checks, findings=findings, dependencies=deps, limitations=["使用者中止。"],
@@ -1632,7 +1632,7 @@ def run_disc_health_check(
     return DiscHealthReport(
         report_id=report_id,
         timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        app_version="2.0.4",
+        app_version="2.0.5",
         os_info=os_info_str,
         source_path=source_path,
         media_type=media_type,

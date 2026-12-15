@@ -5,16 +5,16 @@ color 0A
 
 echo.
 echo ========================================================
-echo   Building Disc Ripper Pro Setup v2.0.4
+echo   Building Disc Ripper Pro Setup v2.0.5
 echo ========================================================
 echo.
 
 set SCRIPT_DIR=%~dp0
 cd /d "%SCRIPT_DIR%"
 
-set SOURCE_DIR=Release\Disc_Ripper_Pro_Portable_v2.0.4
+set SOURCE_DIR=Release\Disc_Ripper_Pro_Portable_v2.0.5
 set OUTPUT_DIR=Release
-set SETUP_EXE_NAME=Disc Ripper Pro Setup v2.0.4.exe
+set SETUP_EXE_NAME=Disc Ripper Pro Setup v2.0.5.exe
 set FINAL_SETUP_PATH=%OUTPUT_DIR%\%SETUP_EXE_NAME%
 set DIST_INSTALLER_DIR=dist\installer
 
@@ -120,7 +120,7 @@ for %%F in ("%FINAL_SETUP_PATH%") do set FILE_SIZE=%%~zF
 
 echo.
 echo ========================================================
-echo   [SUCCESS] Disc Ripper Pro Setup v2.0.4 Created!
+echo   [SUCCESS] Disc Ripper Pro Setup v2.0.5 Created!
 echo ========================================================
 echo   Path: %FINAL_SETUP_PATH%
 echo   Size: !FILE_SIZE! bytes

@@ -7,6 +7,7 @@
     "about": "⚙  设置",
     "batch_rename": "✏  批量重命名",
     "eject_disc": "⏏  弹出光盘",
+    "dismount_iso": "⏏  卸载 ISO",
     "no_disc": "⏺  未检测到光盘",
     "vcd_on": "💿  VCD 位于 {drive}:",
     "dvd_on": "📀  DVD 位于 {drive}:",
@@ -20,14 +21,21 @@
     "detect_disc": "检测到光盘！",
     "detecting": "正在检测驱动器...",
     "detected": "已识别到驱动器",
-    "insert_vcd": "插入 VCD/DVD 光盘\n或点击浏览",
-    "insert_disc": "插入 VCD/DVD 光盘\n或点击浏览",
+    "insert_vcd": "插入 VCD/DVD 光盘\n或浏览文件夹 / 选择 ISO",
+    "insert_disc": "插入 VCD/DVD 光盘\n或浏览文件夹 / 选择 ISO",
     "folder_selected": "已选择光盘文件夹",
+    "mounting_iso": "正在挂载 ISO 镜像...",
+    "iso_selected": "已挂载 ISO 镜像",
+    "iso_label": "ISO  ({drive}:)",
     "drive_label": "驱动器  {drive}:"
   },
   "source": {
     "title": "来源",
     "browse": "浏览文件夹",
+    "browse_iso": "选择 ISO 文件",
+    "select_iso_title": "选择 ISO 镜像文件",
+    "iso_filetype": "ISO 光盘镜像 (*.iso)",
+    "all_files": "所有文件 (*.*)",
     "scan": "扫描光盘",
     "scan_vcd": "扫描 VCD",
     "scan_dvd": "扫描 DVD"
@@ -36,6 +44,7 @@
     "title": "选择",
     "all": "全选",
     "none": "取消全选",
+    "invert": "反选",
     "count": "已选择 {n} / {total}",
     "mode_title": "完整标题",
     "mode_chapters": "选定章节",
@@ -58,16 +67,22 @@
     "res_title": "导出分辨率：",
     "res_orig": "原始画质",
     "res_1080p": "1440×1080 (拉伸至 1080p, 4:3)",
+    "res_1080p_dvd": "1080p 高清 (保持原始比例放大)",
     "audio_lbl": "音频格式：",
     "wav_desc": "无损 PCM 音频",
     "mp3_desc": "高品质压缩音频",
     "audio_track_lbl": "DVD 音轨选择：",
     "target_title_lbl": "目标标题：",
-    "no_audio_tracks": "无可用音轨"
+    "no_audio_tracks": "无可用音轨",
+    "subtitle_lbl": "DVD 字幕：",
+    "subtitle_none": "无字幕",
+    "subtitle_soft": "内封字幕",
+    "subtitle_burn": "烧录硬字幕"
   },
   "output": {
     "title": "输出",
     "choose": "选择文件夹",
+    "open_folder": "打开输出文件夹",
     "auto_open": "提取完成后打开输出文件夹",
     "dvd_title_folder": "根据 DVD 标题创建文件夹",
     "dvd_timeline": "生成章节时间轴文件 (.txt)"
@@ -82,8 +97,9 @@
     "badge_empty": "检测到 0 个项目",
     "badge_tracks": "检测到 {n} 个轨道",
     "badge_titles": "检测到 {n} 个标题",
+    "search_placeholder": "筛选标题或章节...",
     "empty_title": "未加载光盘",
-    "empty_sub": "插入光盘或浏览至 VCD/DVD 文件夹，然后点击扫描光盘",
+    "empty_sub": "插入光盘、浏览至 VCD/DVD 文件夹或选择 ISO 文件，然后点击扫描光盘",
     "scan_prog_folder": "正在扫描文件夹：{name}...",
     "scan_prog_read": "正在读取元数据 ({idx}/{total})：{name}",
     "scan_prog_dvd": "正在扫描 DVD 结构：{name}...",
@@ -162,6 +178,23 @@
     "auto_tip": "自动模式：优先使用 HandBrake 扫描，必要时平滑回退至 Direct IFO",
     "direct_ifo_tip": "直接 IFO 安全模式：完全绕过 HandBrake 及底层 SCSI SPTI 指令",
     "handbrake_tip": "仅 HandBrake 模式：仅使用 HandBrakeCLI 扫描"
+  },
+  "settings": {
+    "deinterlace_title": "去隔行",
+    "deinterlace_auto": "自动",
+    "deinterlace_on": "始终开启",
+    "deinterlace_off": "关闭",
+    "quality_title": "视频画质",
+    "quality_high": "高质量",
+    "quality_balanced": "均衡",
+    "quality_compact": "紧凑体积",
+    "hw_encoder_title": "硬件加速",
+    "hw_cpu": "CPU (x264)",
+    "hw_auto": "自动 GPU",
+    "overwrite_title": "文件冲突",
+    "overwrite_rename": "自动重命名",
+    "overwrite_skip": "跳过已存在",
+    "overwrite_overwrite": "覆盖"
   },
   "notification": {
     "title": "系统通知",
@@ -285,7 +318,14 @@
     "dvd_encrypted_msg": "此 DVD 光盘存在加密或版权保护 (CSS)。Disc Ripper Pro 不会绕过版权保护，仅支持未加密的标准 DVD-Video 光盘。",
     "btn_ok": "确定",
     "btn_eject": "弹出光碟",
-    "eject_busy_msg": "正在进行提取。您确定要停止提取并弹出光盘吗？"
+    "eject_busy_msg": "正在进行提取。您确定要停止提取并弹出光盘吗？",
+    "dismount_iso_title": "卸载 ISO 镜像？",
+    "dismount_iso_msg": "已成功提取 {success} 个文件！\n\n是否立即卸载 ISO 镜像（{name}）？",
+    "done_title": "提取完成",
+    "done_msg": "已成功提取 {success} 个文件！\n\n输出路径：\n{folder}",
+    "iso_mount_err_title": "ISO 挂载失败",
+    "close_ripping_title": "正在执行提取",
+    "close_ripping_msg": "当前正在进行提取任务，确定要停止提取并退出程序吗？"
   },
   "log": {
     "non_vcd_blocked": "在驱动器 {drive} 检测到光盘，类型: {type}，已拦截处理流程。",
@@ -328,6 +368,11 @@
     "timeline_done": "已生成章节时间轴文件：{name}",
     "timeline_no_chapters": "章节时间轴跳过（{name}）：输出文件中未找到章节元数据。",
     "timeline_ffprobe_missing": "跳过生成章节时间轴：未找到 FFprobe 可执行文件。",
-    "timeline_failed": "生成章节时间轴失败（{name}）：{err}"
+    "timeline_failed": "生成章节时间轴失败（{name}）：{err}",
+    "iso_mounting": "正在挂载 ISO 镜像：{name} …",
+    "iso_mounted": "ISO 镜像已挂载：{name} → {drive} ({type})",
+    "iso_dismounted": "ISO 镜像已卸载：{name}",
+    "iso_mount_failed": "挂载 ISO 镜像 {name} 失败：{err}",
+    "skipped_existing": "↷  已跳过已存在的文件：{name}"
   }
 }

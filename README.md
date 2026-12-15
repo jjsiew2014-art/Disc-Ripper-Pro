@@ -5,79 +5,77 @@
 </p>
 
 <p align="center">
-  <strong>A modern, high-performance optical disc extraction & conversion suite for Windows</strong><br/>
-  Effortlessly extract, convert, and preserve video tracks and movies from <strong>VCD</strong> and <strong>DVD-Video</strong> discs — featuring a sleek adaptive UI, chapter-level precision, multi-audio selection, and zero-fuss automation.
+  <strong>A fast, easy-to-use tool to back up VCDs, DVDs, ISO images, and DVD folders on Windows</strong><br/>
+  Effortlessly save movies, music videos, and audio tracks from <strong>VCD</strong> and <strong>DVD</strong> discs, <strong>ISO disc images</strong>, or <strong>copied DVD folders</strong> onto your computer — with chapter selection, multi-language audio tracks, and a clean modern interface.
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-2.0.4-6C63FF?style=flat-square"/>
+  <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.0.5-6C63FF?style=flat-square"/>
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows_7_--_11_(64--bit)-blue?style=flat-square"/>
   <img alt="License" src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square"/>
   <img alt="Python" src="https://img.shields.io/badge/python-3.9%2B-F59E0B?style=flat-square"/>
-  <img alt="Engine" src="https://img.shields.io/badge/engine-HandBrakeCLI_%2B_FFmpeg-EF4444?style=flat-square"/>
 </p>
 
 ---
 
 ## 🌟 Highlights
 
-- **VCD & DVD Dual Pipeline**: Unified, intelligent disc scanner that detects optical media automatically.
-- **HandBrakeCLI + FFmpeg Hybrid DVD Engine**: Ultra-fast, progressive DVD title and chapter transcoding powered by HandBrakeCLI, with automatic fallback to FFmpeg IFO stream parsing.
-- **Chapter-Level Ripping & Timeline Generation**: Rip entire DVD titles or select individual chapters directly from collapsible cards. Automatically generate microsecond-accurate `.txt` chapter timeline files via bundled FFprobe.
-- **Comprehensive Audio Track Selection**: Discover all audio streams (AC-3, DTS, LPCM, MPEG Audio, 5.1 multichannel) with language metadata and per-title selection persistence across both video and audio-only extraction modes.
-- **Deep Software Optimizations**: Background subprocess execution with zero command-prompt window popups, instantaneous dark/light theme switching, 100%/125%/150% UI scaling with rock-solid window maximize/restore layout stability, and configurable process CPU priority.
+- **Works with Discs, ISO Files & Local Folders**: Insert a physical VCD/DVD, pick an `.iso` disc image file, or choose a DVD folder already saved on your hard drive.
+- **Reliable DVD & VCD Conversion**: Automatically detects your media and converts videos cleanly into MP4, MOV, MPG, or original VCD `.dat` files.
+- **Pick Exact Titles & Chapters**: Save a whole movie/concert at once, or check only the specific chapters you want. Optionally export a matching `.txt` chapter timeline file.
+- **Multi-Language Audio Support**: Easily view and pick the audio language or channel layout you want (such as Stereo or 5.1 Surround) for each title.
+- **Smooth, High-DPI Ready Interface**: Crisp layout on 1080p, 2K, and 4K screens with Light/Dark themes, optional GPU acceleration, and zero distracting popup windows.
 
 ---
 
-## ✨ Features Breakdown
+## ✨ What It Can Do
 
-### 📀 DVD Pipeline Features
+### 📀 DVD, ISO & Local Folder Features
 
-| Feature | Description |
+| Feature | What It Does |
 |---|---|
-| 🚀 **Hybrid Dual Engine** | High-performance title discovery and progressive ripping via **HandBrakeCLI**, seamlessly backed by **FFmpeg / IFO parsing** fallback if HandBrakeCLI is unavailable. |
-| 📑 **Hierarchical Title & Chapter Ripping** | All chapters are expanded by default in interactive cards. Rip the complete title (`_FULL`), select specific chapters, or extract individual chapters without cumbersome mode switching. |
-| ⏱ **Chapter Timeline File (.txt)** | Optional automatic timeline export (`Generate Chapter Timeline File (.txt)`) creating a companion text file (e.g., `Title_01_FULL_Chapter_Timeline.txt`) with exact timestamps and formatted FFprobe command. |
-| 🎧 **Full Audio Track Selection** | Complete discovery of all audio tracks per title (track number, language, codec, channel layout such as Stereo or 5.1 Surround). Supports explicit stream mapping across MP4, MOV, MPG, WAV, MP3, and dual Video+Audio modes. |
-| 📁 **DVD Title Output Subfolders** | Optional **Create folder with DVD title** automatically organizes ripped titles and chapters into neat disc-title subfolders. |
-| 🔄 **Hierarchical Selection Logic** | One-click **ALL** selects all titles and all chapters simultaneously; **None** deselects all. Individual checkboxes update parent counts reactively. |
-| 🛠 **MPEG Timestamp & Sync Hardening** | Robust handling of MPEG-2 PCR/PTS timeline discontinuities, dropped frames, and audio-video drift prevention for old or scratched discs. |
+| 💿 **Physical Disc, ISO & Folder Support** | Rip directly from a DVD drive, open `.iso` disc image files, or load DVD folders already copied to your computer (including partial or loose video folders). |
+| 📑 **Title & Chapter Selection** | Browse every title and chapter in expandable cards. Save the complete title or pick only individual chapters. |
+| ⏱ **Chapter Timeline File (.txt)** | Optionally create a companion `.txt` file listing the exact start and end times of every chapter. |
+| 🎧 **Audio Track Picker** | View all available audio tracks (track number, language, format, Stereo / 5.1 Surround) and choose which one to keep. |
+| 📁 **Auto-Organize by Disc Name** | Optionally group saved files into a neat subfolder named after the disc or title. |
+| 🔄 **One-Click Select All / None** | Quickly select or clear all titles and chapters at once, or toggle individual chapters freely. |
+| 🛠 **Old & Scratched Disc Friendly** | Built-in audio/video sync protection helps keep sound and picture lined up on older discs. |
 
-### 💿 VCD Pipeline Features
+### 💿 VCD Features
 
-| Feature | Description |
+| Feature | What It Does |
 |---|---|
-| ⚡ **Direct Raw DAT Copy** | Extract raw `.dat` MPEG-1 video tracks directly from VCD discs without re-encoding — transfers at maximum optical drive read speed. |
-| 🎞 **Video Conversion** | Convert DAT tracks to modern **MP4** (H.264 + AAC), **MOV**, or standard **MPG** containers. |
-| 📐 **1080p Resolution Upscale** | High-quality Lanczos upscaling to 1080p (1440×1080 for 4:3 aspect ratio, 1920×1080 for 16:9). |
+| ⚡ **Fast Direct Copy (.DAT)** | Copy original VCD video tracks straight to your computer without re-encoding for maximum speed. |
+| 🎞 **Modern Video Conversion** | Convert VCD tracks into widely supported **MP4**, **MOV**, or **MPG** files. |
+| 📐 **1080p Upscaling** | Optionally upscale standard VCD video to crisp 1080p (1440×1080 for 4:3, 1920×1080 for 16:9). |
 
 ### 🎵 Export Modes & Audio Formats
 
-| Feature | Description |
+| Feature | What It Does |
 |---|---|
-| 🎬 **Video Mode** | Export video with audio in MP4, MOV, MPG, or DAT formats. |
-| 🎧 **Audio Only Mode** | Extract pristine soundtrack audio directly into **WAV** (lossless PCM) or **MP3** (high-bitrate). |
-| 🔀 **Video and Audio Dual Mode** | Simultaneously produce both the video file and a standalone audio track in a single extraction pass. |
-| 🎨 **Smart Greyout Layout** | Resolution and video-specific options gracefully transition to a greyed-out disabled state when Audio Only is active, preventing distracting UI reflows. |
+| 🎬 **Video Mode** | Save video with audio in **MP4**, **MOV**, **MPG**, or **DAT** (VCD). |
+| 🎧 **Audio Only Mode** | Extract just the soundtrack into **WAV** (uncompressed quality) or **MP3**. |
+| 🔀 **Video + Audio Dual Mode** | Save both the video file and a separate audio file in a single run. |
 
-### ⚡ Software Optimizations & UX Enhancements
+### ⚡ Everyday Usability & Speed
 
-| Feature | Description |
+| Feature | What It Does |
 |---|---|
-| 🪟 **Zero Console Window Flashes** | All background operations (FFmpeg, FFprobe, HandBrakeCLI, PowerShell eject) utilize Win32 `CREATE_NO_WINDOW`, eliminating command prompt popups on Windows. |
-| 🌓 **Adaptive Theme System** | Seamlessly toggle between **System** (follows Windows Dark/Light mode), **Light Mode**, and **Dark Mode**. Color palettes, headers, cards, and modal dialogs refresh cleanly with high contrast. |
-| 🔍 **Multi-DPI Interface Scaling** | Presets for **100%**, **125%**, and **150%** UI scaling. Engineered with strict sidebar docking and dynamic canvas reflow to ensure zero dead margins when maximizing or restoring the window. |
-| 🏎 **Ripping Process Priority** | Configurable CPU scheduling in Settings: **Low**, **Medium**, or **High** (default). Keeps heavy ripping jobs fast while leaving system multitasking responsive. |
-| 🎞 **Ripping FPS Mode** | Choose between **Passthrough** (default, preserves original frame rate) and **CFR** (constant frame rate) for maximum device compatibility. |
-| ✏ **Individual & Batch Renaming** | Direct `✏` rename buttons on every Title and Chapter card. Includes a sequential **Batch Rename** tool supporting custom prefix, start index, and suffixes. |
-| 📊 **Real-Time Progress & Taskbar Sync** | Unified, smooth progress tracking displaying current track/chapter progress alongside total job percentage, mirrored directly on the Windows taskbar icon. |
-| 🖱 **Global MouseWheel Scrolling** | Hover over any scrollable view (source options, track list, right sidebar, console log) to scroll immediately without clicking to focus. |
-| 🔒 **Single-Instance Mutex** | Windows system-level mutex prevents duplicate instances from launching; re-launching brings the active window to the foreground. |
-| ⏏ **Optical Drive Ejection** | Multi-strategy safe disc ejection utilizing Win32 `DeviceIoControl` (IOCTL_STORAGE_EJECT_MEDIA) and PowerShell fallback. |
-| 🔔 **Windows Toast Notifications** | Rich Windows 10/11 system notifications upon rip completion displaying software name, app icon, success/failure counts, and totals, with user toggle in Settings. |
-| 🩺 **Disc Health Check & Diagnostics** | Interactive optical disc integrity verification, bad sector mapping, and human-readable diagnostic report generation. |
-| 💿 **Seamless Disc Swap Recognition** | Robust drive cache flushing and stale volume handle handling, allowing instant detection when ejecting DVD and inserting VCD without restarting. |
-| 🌐 **Multilingual Localization** | Instant, runtime language switching between **English**, **简体中文 (Simplified Chinese)**, and **繁體中文 (Traditional Chinese)**. |
+| ⚡ **Optional GPU Acceleration** | Enable hardware acceleration (Auto, NVIDIA NVENC, Intel QSV, or AMD AMF) in Settings for faster video conversion on supported PCs. |
+| 🪟 **No Popup Command Windows** | Everything runs quietly in the background without flashing black command-line windows. |
+| 🌓 **Light, Dark & System Themes** | Follow your Windows theme automatically, or switch between Light and Dark mode anytime. |
+| 🔍 **Crisp on High-Resolution Screens** | Scales cleanly on 100%, 125%, and 150% Windows display settings, including 4K monitors. |
+| 🏎 **Adjustable CPU Speed** | Choose **Low**, **Medium**, or **High** processing priority in Settings so you can keep using your PC comfortably while ripping. |
+| ✏ **Easy File Renaming** | Rename any title or chapter inline before ripping, or use **Batch Rename** to number a whole list at once. |
+| 📋 **Quick Paste & Smart Finish** | Press `Ctrl+V` anywhere in the main window to paste a folder or ISO path. When ripping from an ISO or folder, it offers to open your output folder instead of asking to eject a disc. |
+| 📊 **Live Progress & Notifications** | Track current and overall progress inside the app, on your Windows taskbar icon, and via optional Windows completion notifications. |
+| 🩺 **Disc Health Check** | Scan a disc for unreadable areas and save a clear health report if a disc is having trouble reading. |
+| 🌐 **3 Built-In Languages** | Switch instantly between **English**, **简体中文**, and **繁體中文**. |
 
 ---
 
@@ -86,169 +84,96 @@
 | Requirement | Minimum | Recommended |
 |---|---|---|
 | **Operating System** | Windows 7 SP1 (64-bit) | Windows 10 / 11 (64-bit) |
-| **Processor** | Dual-core x86-64 CPU | Quad-core Intel Core i5 / AMD Ryzen or better |
+| **Processor** | Dual-core 64-bit CPU | Quad-core Intel Core i5 / AMD Ryzen or better |
 | **Memory (RAM)** | 512 MB | 2 GB or more |
-| **Disk Space** | ~200 MB for app & tools | 10+ GB free space for ripped video files |
-| **Optical Drive** | DVD-ROM / CD-ROM drive | High-speed internal or USB 3.0 external drive |
-| **Python** *(source only)* | Python 3.9+ | Python 3.11+ (bundled in portable build) |
+| **Disk Space** | ~200 MB for the app | 10+ GB free space for saved videos |
+| **Optical Drive** | DVD / CD drive *(optional if using ISO/folders)* | Internal or USB 3.0 DVD drive |
 
 ---
 
 ## 🚀 Getting Started
 
-### Option A: Portable Release (Recommended — No Installation Required)
+### Option A: Installer or Portable Version (Recommended)
 
-1. Download **`Disc_Ripper_Pro_Portable_v2.0.4.zip`** from the [Releases](../../releases) directory.
-2. Extract the archive to any folder on your computer.
-3. Double-click **`Disc Ripper Pro.exe`** to run.
-4. *Note: Keep the bundled `_internal\` and `ffmpeg\` folders alongside `Disc Ripper Pro.exe`.*
+- **Installer**: Download and run **`Disc Ripper Pro Setup v2.0.5.exe`** from the `release` folder or [Releases](../../releases) page.
+- **Portable (No Install)**: Download **`Disc_Ripper_Pro_Portable_v2.0.5.zip`**, unzip it anywhere, and double-click **`Disc Ripper Pro.exe`**.
+  *(Keep the `_internal` and `ffmpeg` folders in the same folder as `Disc Ripper Pro.exe`.)*
 
 ### Option B: Run from Source
 
-#### 1. Clone or Download the Repository
-
-```bash
-git clone https://github.com/jjsiew2014-art/vcd-ripper-pro.git
-cd vcd-ripper-pro
-```
-
-#### 2. Install Dependencies
-
-```bash
-pip install -r requirements.txt
-```
-*(Dependencies: `Pillow` for high-resolution graphics and UI icons)*
-
-#### 3. Setup FFmpeg
-
-If FFmpeg is not installed on your system PATH, download it automatically:
-
-```bash
-python setup_ffmpeg.py
-```
-Or place `ffmpeg.exe` and `ffprobe.exe` into a local `ffmpeg/bin/` folder.
-
-#### 4. Launch Application
-
-```bash
-python vcd_ripper.py
-```
-Or double-click `launch.bat`.
+1. **Download the code**:
+   ```bash
+   git clone https://github.com/jjsiew2014-art/vcd-ripper-pro.git
+   cd vcd-ripper-pro
+   ```
+2. **Install Python dependencies** (Python 3.9+):
+   ```bash
+   pip install -r requirements.txt
+   ```
+3. **Set up video tools** *(if not already in `ffmpeg/bin/`)*:
+   ```bash
+   python setup_ffmpeg.py
+   ```
+4. **Launch the app**:
+   ```bash
+   python vcd_ripper.py
+   ```
+   Or double-click `launch.bat`.
 
 ---
 
-## 📖 Usage Guide
+## 📖 Quick Usage Guide
 
 ```
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ [💿 Logo] Disc Ripper Pro v2.0.4               [⏏ Eject] [✏ Rename] [⚙ Settings] [Log] │  <- Header
+│ [💿 Logo] Disc Ripper Pro v2.0.5               [⏏ Eject] [✏ Rename] [⚙ Settings] [Log] │
 ├───────────────────┬────────────────────────────────────────────────┬───────────────────┤
-│ SOURCE & SEL      │ VIDEO FILES LIST                               │ EXPORT CONTROLS   │
+│ SOURCE            │ VIDEO & CHAPTER LIST                           │ EXPORT OPTIONS    │
 │                   │                                                │                   │
-│ 💿 Disc Auto-Detect│ 📼 Title 01 (DVD-Video, 01:45:12, 720×480) ✏  │ Output Format:    │
-│    [Scan Disc]    │    ├─ ☑ Chapter 01 (00:00 → 05:20) ✏           │ (•) Video         │
-│                   │    ├─ ☑ Chapter 02 (05:20 → 12:45) ✏           │ ( ) Audio Only    │
-│ Selection:        │    └─ ☑ Chapter 03 (12:45 → 24:10) ✏           │ ( ) Video + Audio │
-│    [☑ ALL] [☐ NONE]│                                                │                   │
-│                   │ 📼 Title 02 (DVD-Video, 00:25:00) ✏            │ Format: MP4 / MOV │
-│                   │    └─ ☑ Chapter 01 ...                         │ [⚡ Start Ripping] │
+│ 💿 Disc / ISO /   │ 📼 Title 01 (DVD-Video, 01:45:12, 720×480) ✏   │ Mode:             │
+│    Folder         │    ├─ ☑ Chapter 01 (00:00 → 05:20) ✏           │ (•) Video         │
+│    [Scan]         │    ├─ ☑ Chapter 02 (05:20 → 12:45) ✏           │ ( ) Audio Only    │
+│                   │    └─ ☑ Chapter 03 (12:45 → 24:10) ✏           │ ( ) Video + Audio │
+│ Selection:        │                                                │                   │
+│ [☑ ALL] [☐ NONE]  │ 📼 Title 02 (DVD-Video, 00:25:00) ✏            │ Format: MP4 / MOV │
+│                   │    └─ ☑ Chapter 01 ...                         │ [⚡ Start Ripping]│
 └───────────────────┴────────────────────────────────────────────────┴───────────────────┘
 ```
 
-1. **Insert Disc & Detect**:
-   - Insert a VCD or DVD into your optical drive. Disc Ripper Pro automatically identifies the disc format and triggers a scan.
-   - Alternatively, click **Browse Folder** to target a local folder containing a VCD structure or a DVD `VIDEO_TS` directory.
-2. **Review Titles & Chapters**:
-   - For DVDs, titles are listed with duration, resolution, audio streams, and chapters.
-   - Expand or collapse chapters as desired. Check or uncheck individual chapters to extract only specific segments.
-   - Click the **✏** button on any title or chapter to assign a custom output filename, or use **Batch Rename** in the header.
-3. **Configure Export Settings**:
-   - In the right sidebar, choose your output format (**MP4**, **MOV**, **MPG**, or raw **DAT** for VCD).
-   - If ripping audio, select **Audio Only** (**WAV** or **MP3**), or choose **Video and Audio** to rip both simultaneously.
-   - For DVDs with multiple languages, select the desired **Audio Track** from the dropdown.
-   - *(Optional)* Check **Create folder with DVD title** to organize files automatically.
-   - *(Optional)* Check **Generate Chapter Timeline File (.txt)** for companion timestamp files.
+1. **Choose Your Source**:
+   - Insert a VCD or DVD into your drive, **or** click **Browse** to select an `.iso` file or an extracted DVD/VCD folder (you can also press `Ctrl+V` to paste a path).
+2. **Select What to Save**:
+   - Check the titles or individual chapters you want.
+   - Click **✏** next to any item to rename it, or use **Batch Rename** in the top bar.
+3. **Pick Your Output Settings**:
+   - On the right panel, choose **Video**, **Audio Only**, or **Video + Audio**, and pick your format (**MP4**, **MOV**, **MPG**, **DAT**, **WAV**, or **MP3**).
+   - Pick your preferred **Audio Track** if the disc has multiple languages.
+   - Optionally check **Create folder with DVD title** or **Generate Chapter Timeline File (.txt)**.
 4. **Start Ripping**:
-   - Click **⚡ Start Ripping**. Progress is shown on-screen and on the Windows taskbar.
-   - You can stop an ongoing rip at any time by clicking **⏹ Stop Ripping**.
+   - Click **⚡ Start Ripping** and watch live progress in the app or on your Windows taskbar.
+   - You can click **⏹ Stop Ripping** anytime if you need to cancel.
 
 ---
 
-## ⚙ Application Settings & Customization
+## ⚙ Settings
 
-Click the **⚙ Setting** button in the top-right header to configure:
-
-- **Appearance**: Toggle between **System** (syncs with Windows), **Light Mode**, and **Dark Mode**.
-- **Interface Scaling**: Choose **100%**, **125%**, or **150%** scaling for optimal readability across 1080p, 2K, and 4K displays.
-- **Ripping Process Priority**: Adjust CPU scheduling priority (**Low**, **Medium**, **High**) to balance transcoding speed with system multitasking.
-- **Ripping FPS Mode**: Select **Passthrough** (recommended for native frame timing) or **CFR** (constant frame rate).
-- **Language**: Switch instantly between **English**, **简体中文**, and **繁體中文**.
-
----
-
-## 🗂 Project Structure
-
-```
-Disc Ripper Pro/
-├── vcd_ripper.py          # Main GUI application, pipeline orchestration & state management
-├── dvd_engine.py          # DVD parsing, HandBrakeCLI & FFmpeg/IFO transcoding engine
-├── disc_detector.py       # Optical drive media type detection & drive inspection
-├── CompactDisc.png        # Application logo
-├── CompactDisc.ico        # Multi-resolution Windows application icon
-├── en.json                # English translation catalog
-├── zh-CN.json             # Simplified Chinese translation catalog
-├── zh-TW.json             # Traditional Chinese (Taiwan) translation catalog
-├── config.json            # User preferences persistence (theme, scale, priority, fps)
-├── launch.bat             # Quick launcher script
-├── build.bat              # PyInstaller automated packaging script
-├── setup_ffmpeg.py        # FFmpeg automatic download utility
-├── requirements.txt       # Python package dependencies
-├── Disc Ripper Pro.spec   # PyInstaller build specification
-├── tests/                 # Automated test suite (152+ unit and regression tests)
-│   └── test_disc_ripper.py
-└── ffmpeg/
-    └── bin/
-        ├── ffmpeg.exe     # Multimedia encoding/decoding engine
-        └── ffprobe.exe    # Stream analysis & chapter inspection tool
-```
+Click **⚙ Settings** in the top bar to customize:
+- **Appearance**: System, Light, or Dark mode.
+- **Interface Scale**: 100%, 125%, or 150%.
+- **Hardware Acceleration**: CPU (Software), Auto, NVIDIA NVENC, Intel QSV, or AMD AMF.
+- **Processing Priority**: Low, Medium, or High.
+- **Frame Rate Mode**: Original (Passthrough) or Constant Frame Rate (CFR).
+- **Notifications**: Enable or disable Windows completion alerts.
+- **Language**: English, 简体中文, or 繁體中文.
 
 ---
 
-## 🔧 Building from Source
+## 🔧 Building Releases
 
-To create the standalone portable release:
+To package the standalone app and installer:
 
-```bash
-# 1. Install build requirements
-pip install pyinstaller pillow
-
-# 2. Compile executable using spec
-pyinstaller --noconfirm "Disc Ripper Pro.spec"
-
-# 3. Or run the automated build script
-build.bat
-```
-
-The resulting standalone executable will be located in `dist/Disc Ripper Pro/`, and packaged into `Release/Disc_Ripper_Pro_Portable_v2.0.4.zip`.
-
----
-
-## 🧪 Testing & Reliability
-
-Disc Ripper Pro includes a comprehensive automated test suite with **162+ tests** covering:
-- DVD and VCD auto-detection and fallback routing
-- HandBrakeCLI & FFmpeg title discovery and chapter timestamp extraction
-- Multi-audio stream mapping and 5.1 channel retention
-- Chapter timeline `.txt` file generation and FFprobe parameter formatting
-- Zero-console-window subprocess creation flag guarantees
-- Dynamic layout stability across 100%, 125%, and 150% DPI scaling under maximize and restore operations
-- Theme and language runtime switching integrity
-
-Run the test suite with:
-
-```bash
-python -m unittest discover -s tests
-```
+1. Run `build.bat` to create `dist/Disc Ripper Pro/` and the portable ZIP in `Release/`.
+2. Run `build_installer.bat` (requires Inno Setup 6) to create `Disc Ripper Pro Setup v2.0.5.exe` in `Release/`.
 
 ---
 
@@ -256,4 +181,4 @@ python -m unittest discover -s tests
 
 This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
 
-Developed with passion by **jjsiew2014-art**. Free to use, modify, and distribute.
+Developed by **jjsiew2014-art**.

@@ -1,8 +1,8 @@
 ; Script generated for Disc Ripper Pro
-; Professional Inno Setup Script for Disc Ripper Pro v2.0.4
+; Professional Inno Setup Script for Disc Ripper Pro v2.0.5
 
 #define MyAppName "Disc Ripper Pro"
-#define MyAppVersion "2.0.4"
+#define MyAppVersion "2.0.5"
 #define MyAppPublisher "jjsiew2014-art"
 #define MyAppURL "https://github.com/jjsiew2014-art/Disc-Ripper-Pro"
 #define MyAppExeName "Disc Ripper Pro.exe"

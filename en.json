@@ -7,6 +7,7 @@
     "about": "⚙  Setting",
     "batch_rename": "✏  Batch Rename",
     "eject_disc": "⏏  Eject Disc",
+    "dismount_iso": "⏏  Dismount ISO",
     "no_disc": "⏺  No disc detected",
     "vcd_on": "💿  VCD on {drive}:",
     "dvd_on": "📀  DVD on {drive}:",
@@ -20,14 +21,21 @@
     "detect_disc": "Disc detected!",
     "detecting": "Drive detecting...",
     "detected": "Drive detected",
-    "insert_vcd": "Insert a VCD/DVD disc\nor click Browse",
-    "insert_disc": "Insert a VCD/DVD disc\nor click Browse",
+    "insert_vcd": "Insert a VCD/DVD disc,\nBrowse Folder, or Open ISO",
+    "insert_disc": "Insert a VCD/DVD disc,\nBrowse Folder, or Open ISO",
     "folder_selected": "Disc folder selected",
+    "mounting_iso": "Mounting ISO image...",
+    "iso_selected": "ISO image mounted",
+    "iso_label": "ISO  ({drive}:)",
     "drive_label": "Drive  {drive}:"
   },
   "source": {
     "title": "SOURCE",
     "browse": "Browse Folder",
+    "browse_iso": "Open ISO File",
+    "select_iso_title": "Select ISO Disc Image",
+    "iso_filetype": "ISO Disc Image (*.iso)",
+    "all_files": "All Files (*.*)",
     "scan": "Scan Disc",
     "scan_vcd": "Scan VCD",
     "scan_dvd": "Scan DVD"
@@ -36,6 +44,7 @@
     "title": "SELECTION",
     "all": "All",
     "none": "None",
+    "invert": "Invert",
     "count": "{n} of {total} selected",
     "mode_title": "Complete Title",
     "mode_chapters": "Selected Chapters",
@@ -58,16 +67,22 @@
     "res_title": "Export Resolution:",
     "res_orig": "Original Quality",
     "res_1080p": "1440×1080  (upscale to 1080p, 4:3)",
+    "res_1080p_dvd": "1080p HD  (upscale keeping aspect ratio)",
     "audio_lbl": "Audio Format:",
     "wav_desc": "Lossless PCM audio",
     "mp3_desc": "High quality compressed audio",
     "audio_track_lbl": "DVD Audio Track:",
     "target_title_lbl": "Target Title:",
-    "no_audio_tracks": "No audio tracks available"
+    "no_audio_tracks": "No audio tracks available",
+    "subtitle_lbl": "DVD Subtitles:",
+    "subtitle_none": "None",
+    "subtitle_soft": "Soft Embed",
+    "subtitle_burn": "Burn-in"
   },
   "output": {
     "title": "OUTPUT FOLDER",
     "choose": "Choose Output Folder",
+    "open_folder": "Open output folder",
     "auto_open": "Open output folder after ripped",
     "dvd_title_folder": "Create folder with DVD title",
     "dvd_timeline": "Generate Chapter Timeline File (.txt)"
@@ -82,8 +97,9 @@
     "badge_empty": "0 items detected",
     "badge_tracks": "{n} tracks detected",
     "badge_titles": "{n} titles detected",
+    "search_placeholder": "Filter titles or chapters...",
     "empty_title": "No disc loaded",
-    "empty_sub": "Insert a VCD or DVD disc, or click Browse Folder, then click Scan Disc",
+    "empty_sub": "Insert a VCD or DVD disc, click Browse Folder or Open ISO File, then click Scan Disc",
     "scan_prog_folder": "Scanning folder: {name}...",
     "scan_prog_read": "Reading metadata ({idx}/{total}): {name}",
     "scan_prog_dvd": "Scanning DVD structure: {name}...",
@@ -162,6 +178,23 @@
     "auto_tip": "Auto: HandBrake scan with Direct IFO fallback",
     "direct_ifo_tip": "Direct IFO (Safe Mode): Bypasses HandBrake and SCSI IOCTLs",
     "handbrake_tip": "HandBrake Only: Uses HandBrakeCLI scanner"
+  },
+  "settings": {
+    "deinterlace_title": "Deinterlace",
+    "deinterlace_auto": "Auto",
+    "deinterlace_on": "Always On",
+    "deinterlace_off": "Off",
+    "quality_title": "Video Quality",
+    "quality_high": "High Quality",
+    "quality_balanced": "Balanced",
+    "quality_compact": "Compact",
+    "hw_encoder_title": "Hardware Encoder",
+    "hw_cpu": "CPU (x264)",
+    "hw_auto": "Auto GPU",
+    "overwrite_title": "Existing Files",
+    "overwrite_rename": "Auto Rename",
+    "overwrite_skip": "Skip Existing",
+    "overwrite_overwrite": "Overwrite"
   },
   "notification": {
     "title": "Notification",
@@ -285,7 +318,14 @@
     "dvd_encrypted_msg": "This DVD disc appears to be encrypted or copy-protected (CSS). Disc Ripper Pro does not bypass copy protection. Only unencrypted DVD-Video discs are supported.",
     "btn_ok": "OK",
     "btn_eject": "Eject Disc",
-    "eject_busy_msg": "Ripping is currently in progress. Are you sure you want to stop ripping and eject the disc?"
+    "eject_busy_msg": "Ripping is currently in progress. Are you sure you want to stop ripping and eject the disc?",
+    "dismount_iso_title": "Dismount ISO?",
+    "dismount_iso_msg": "Successfully ripped {success} file(s)!\n\nWould you like to dismount the ISO image ({name}) now?",
+    "done_title": "Ripping Complete",
+    "done_msg": "Successfully ripped {success} file(s)!\n\nOutput saved to:\n{folder}",
+    "iso_mount_err_title": "ISO Mount Error",
+    "close_ripping_title": "Ripping in Progress",
+    "close_ripping_msg": "A ripping task is currently in progress. Stop ripping and exit anyway?"
   },
   "log": {
     "non_vcd_blocked": "Disc detected in drive {drive}, type: {type}, blocking process.",
@@ -328,6 +368,11 @@
     "timeline_done": "Chapter timeline generated: {name}",
     "timeline_no_chapters": "Chapter timeline for {name}: No chapter metadata found in the output file.",
     "timeline_ffprobe_missing": "Chapter timeline generation skipped: FFprobe executable not found.",
-    "timeline_failed": "Chapter timeline failed for {name}: {err}"
+    "timeline_failed": "Chapter timeline failed for {name}: {err}",
+    "iso_mounting": "Mounting ISO image: {name} …",
+    "iso_mounted": "ISO image mounted: {name} → {drive} ({type})",
+    "iso_dismounted": "ISO image dismounted: {name}",
+    "iso_mount_failed": "Failed to mount ISO image {name}: {err}",
+    "skipped_existing": "↷  Skipped existing file: {name}"
   }
 }

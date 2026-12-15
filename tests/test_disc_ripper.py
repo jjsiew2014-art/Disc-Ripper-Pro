@@ -12,6 +12,7 @@ import tempfile
 import struct
 import subprocess
 import json
+import threading
 import unittest
 from unittest.mock import patch, MagicMock
 import re
@@ -26,6 +27,9 @@ import tkinter as tk
 import disc_detector
 import dvd_engine
 import dvd_diagnostics
+import i18n_manager
+import iso_handler
+import rip_pipeline
 import vcd_ripper
 
 
@@ -157,11 +161,11 @@ class TestDiscRipperProV2(unittest.TestCase):
     #  1. Application Identity Verification
     # ─────────────────────────────────────────────
     def test_01_app_identity_metadata(self):
-        """Verify APP_NAME is Disc Ripper Pro and APP_VERSION is 2.0.4."""
+        """Verify APP_NAME is Disc Ripper Pro and APP_VERSION is 2.0.5."""
         self.assertEqual(vcd_ripper.APP_NAME, "Disc Ripper Pro")
-        self.assertEqual(vcd_ripper.APP_VERSION, "2.0.4")
+        self.assertEqual(vcd_ripper.APP_VERSION, "2.0.5")
         self.assertIn("Disc_Ripper_Pro", vcd_ripper.SINGLE_INSTANCE_MUTEX_NAME)
-        self.assertEqual(vcd_ripper.APP_USER_MODEL_ID, "jjsiew.discripperpro.2.0.4")
+        self.assertEqual(vcd_ripper.APP_USER_MODEL_ID, "jjsiew.discripperpro.2.0.5")
 
     def test_02_localization_titles(self):
         """Verify localization dictionary and json titles read Disc Ripper Pro."""
@@ -523,7 +527,7 @@ class TestDiscRipperProV2(unittest.TestCase):
 
             self.assertEqual(app.title(), "Disc Ripper Pro")
             self.assertEqual(app._title_lbl.cget("text"), "Disc Ripper Pro")
-            self.assertEqual(app._version_lbl.cget("text"), "v2.0.4")
+            self.assertEqual(app._version_lbl.cget("text"), "v2.0.5")
 
             # Test DVD source switching hides DAT
             app._source_type = "DVD"
@@ -2956,9 +2960,9 @@ class TestDVDAudioTrackSelection(unittest.TestCase):
 # ─────────────────────────────────────────────────────────────
 class TestUIEnhancementsAndBugFixes(unittest.TestCase):
     def test_01_version_number_v2_0_0(self):
-        """Verify version number is strictly 2.0.4."""
-        self.assertEqual(vcd_ripper.APP_VERSION, "2.0.4")
-        self.assertEqual(vcd_ripper.APP_USER_MODEL_ID, "jjsiew.discripperpro.2.0.4")
+        """Verify version number is strictly 2.0.5."""
+        self.assertEqual(vcd_ripper.APP_VERSION, "2.0.5")
+        self.assertEqual(vcd_ripper.APP_USER_MODEL_ID, "jjsiew.discripperpro.2.0.5")
 
     def test_02_scale_change_preserves_scanned_videos_and_chapters(self):
         """Verify scale switching preserves video cards, selections, and chapters without clearing."""
@@ -8194,8 +8198,9 @@ class TestDvdEjectAndVcdDetectionBugFix(unittest.TestCase):
             app._update_format_visibility_for_source()
             self.assertEqual(app._source_type, "DVD")
 
-            # 2. Complete DVD rip
-            with patch("vcd_ripper.messagebox.askyesno", return_value=False):
+            # 2. Complete DVD rip (mock D:\ as an optical drive so physical-disc prompt runs on any machine)
+            with patch("vcd_ripper.get_cd_drives", return_value=["D:\\"]), \
+                 patch("vcd_ripper.messagebox.askyesno", return_value=False):
                 app._rip_done(1, 1, 0, self.temp_dir)
 
             # 3. Simulate Eject
@@ -8468,6 +8473,1416 @@ class TestNotificationFeature(unittest.TestCase):
             # Verify title contains app name
             title = call_kwargs.get("title") or call_args[1]
             self.assertIn("Disc Ripper Pro", title)
+
+
+class _DummyVar:
+    """Headless replacement for tk.StringVar / tk.BooleanVar (spawns zero GUI)."""
+    def __init__(self, value=None):
+        self._val = value
+
+    def get(self):
+        return self._val
+
+    def set(self, value):
+        self._val = value
+
+
+class _DummyWidget:
+    """Headless replacement for Tk / FlatButton widgets (spawns zero GUI)."""
+    def __init__(self, text=""):
+        self._props = {"text": text, "fg": "", "bg": "", "state": "normal"}
+        self.text = text
+
+    def configure(self, **kwargs):
+        self._props.update(kwargs)
+        if "text" in kwargs:
+            self.text = kwargs["text"]
+
+    config = configure
+
+    def cget(self, key):
+        return self._props.get(key, "")
+
+    def set_text(self, text, icon=None):
+        full = f"{icon}  {text}" if icon else text
+        self.configure(text=full)
+
+    def configure_state(self, enabled):
+        self.configure(state="normal" if enabled else "disabled")
+
+    def pack(self, *args, **kwargs):
+        pass
+
+    def pack_forget(self):
+        pass
+
+    def winfo_exists(self):
+        return True
+
+    def withdraw(self):
+        pass
+
+    def title(self, *args, **kwargs):
+        pass
+
+    def destroy(self):
+        pass
+
+    def state(self):
+        return "withdrawn"
+
+
+class _DummyLog:
+    def __init__(self):
+        self.entries = []
+
+    def log(self, msg, level="info"):
+        self.entries.append((msg, level))
+
+    def log_batch(self, entries):
+        self.entries.extend(entries)
+
+
+class _DummyTaskbar:
+    def reset(self):
+        pass
+
+    def set_value(self, *args, **kwargs):
+        pass
+
+    def set_paused(self):
+        pass
+
+    def set_error(self):
+        pass
+
+
+def _make_headless_app():
+    """
+    Construct a VCDRipperApp instance WITHOUT calling tk.Tk.__init__ so
+    tests run 100% silently in the background with zero desktop windows.
+    """
+    app = vcd_ripper.VCDRipperApp.__new__(vcd_ripper.VCDRipperApp)
+    app._source_type = "NONE"
+    app._source_disc_type = ""
+    app._videos = []
+    app._cards = []
+    app._selected_indices = set()
+    app._selected_chapters = set()
+    app._dvd_selected_audio_tracks = {}
+    app._dvd_selected_subtitles = {}
+    app._active_dvd_title_idx = 0
+    app._last_clicked_card_idx = None
+    app._last_clicked_chapter = None
+    app._dvd_rip_mode = _DummyVar("title")
+    app._output_folder = _DummyVar("")
+    app._output_format = _DummyVar("MP4")
+    app._output_mode = _DummyVar("video")
+    app._audio_format = _DummyVar("WAV")
+    app._vcd_path = _DummyVar("")
+    app._subtitle_mode = _DummyVar("none")
+    app._subtitle_var = _DummyVar("")
+    app._search_var = _DummyVar("")
+    app._dat_rename_mp4 = _DummyVar(True)
+    app._use_1080p = _DummyVar(False)
+    app._auto_open_folder = _DummyVar(False)
+    app._dvd_title_folder_var = _DummyVar(False)
+    app._dvd_timeline_var = _DummyVar(False)
+    app._progress_var = _DummyVar(0)
+    app._ripping = False
+    app._scanning = False
+    app._pause_drive_poll = False
+    app._poll_job = None
+    app._poll_stop_event = threading.Event()
+    app._stale_check_job = None
+    app._cancel_requested = False
+    app._current_proc = None
+    app._available_hw_encoders = {}
+    app._ui_queue = rip_pipeline.UIEventQueue()
+    app._batch_base_name = "Track"
+    app._last_non_vcd_drive = None
+    app._last_disc_vol_name = None
+    app._unsupported_dlg_open = False
+    app._iso_manager = iso_handler.IsoManager()
+    app._active_iso_info = None
+    app.i18n = None
+
+    app._log = _DummyLog()
+    app._taskbar_progress = _DummyTaskbar()
+    app._log_window = _DummyWidget()
+    app._about_dialog = None
+
+    for attr in (
+        "_title_lbl", "_console_btn", "_clear_all_btn", "_clear_all_tip",
+        "_about_btn", "_batch_rename_btn", "_eject_btn", "_drive_lbl",
+        "_source_section_lbl", "_detect_card", "_detect_icon", "_detect_label",
+        "_detected_drive_lbl", "_browse_btn", "_browse_iso_btn", "_scan_btn",
+        "_sel_section_lbl", "_dvd_mode_title_rb", "_dvd_mode_chaps_rb",
+        "_format_section_lbl", "_video_mode_rb", "_audio_mode_rb", "_both_mode_rb",
+        "_video_fmt_lbl", "_audio_fmt_lbl", "_dat_mode_lbl", "_dat_raw_rb",
+        "_dat_mp4_rb", "_res_title_lbl", "_res_orig_rb", "_res_1080p_rb",
+        "_audio_track_lbl", "_target_title_lbl", "_output_section_lbl",
+        "_choose_folder_btn", "_dvd_title_folder_chk", "_auto_open_chk",
+        "_dvd_timeline_chk", "_rip_btn", "_stop_btn", "_content_title",
+        "_video_count_badge", "_sel_count_lbl", "_empty_frame",
+        "_empty_title_lbl", "_empty_sub_lbl", "_console_title_lbl",
+        "_console_clear_btn", "_progress_lbl", "_progress_pct",
+        "_sel_inv_btn", "_subtitle_lbl", "_sub_none_rb", "_sub_soft_rb",
+        "_sub_burn_rb", "_progress_frame", "_progress_bar", "_progress_meta_lbl",
+    ):
+        setattr(app, attr, _DummyWidget())
+
+    app._fmt_desc_lbls = {}
+    app._audio_desc_lbls = {}
+    app._scheduled_after = []
+    app.title = lambda *args, **kwargs: None
+    app.after = lambda ms, func=None, *args: app._scheduled_after.append((ms, func, args))
+    app.after_cancel = lambda job: None
+    app.destroy = lambda: None
+    app.winfo_exists = lambda: True
+    app._update_format_visibility_for_source = lambda: None
+    app._clear_list = lambda: None
+    app._update_sel_count = lambda: None
+    app._update_audio_track_selector = lambda: None
+    app._update_subtitle_selector = lambda: None
+    app._update_format_greyout = lambda: None
+    return app
+
+
+class TestISOSupport(unittest.TestCase):
+    """Tests for ISO file selection, mounting, scanning, ripping, and lifecycle cleanup."""
+
+    REAL_DVD9_ISO = PROJECT_ROOT / "tests" / "儿童群星【童星贺新年·双星报喜2】车载DVD9.iso"
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp(prefix="drp_iso_test_")
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def test_is_iso_file_and_find_iso_files_in_dir(self):
+        iso_a = Path(self.temp_dir) / "b_disc.ISO"
+        iso_b = Path(self.temp_dir) / "a_儿童群星【测试】.iso"
+        other = Path(self.temp_dir) / "readme.txt"
+        iso_a.write_bytes(b"")
+        iso_b.write_bytes(b"")
+        other.write_text("hello", encoding="utf-8")
+
+        self.assertTrue(iso_handler.is_iso_file(str(iso_a)))
+        self.assertTrue(iso_handler.is_iso_file(str(iso_b)))
+        self.assertFalse(iso_handler.is_iso_file(str(other)))
+        self.assertFalse(iso_handler.is_iso_file(self.temp_dir))
+        self.assertFalse(iso_handler.is_iso_file(str(Path(self.temp_dir) / "missing.iso")))
+
+        found = iso_handler.find_iso_files_in_dir(self.temp_dir)
+        self.assertEqual(len(found), 2)
+        self.assertEqual(Path(found[0]).name, "a_儿童群星【测试】.iso")
+        self.assertEqual(Path(found[1]).name, "b_disc.ISO")
+
+    def test_mount_iso_unicode_path_and_env_passing(self):
+        iso_file = Path(self.temp_dir) / "儿童群星【童星贺新年·双星报喜2】车载DVD9.iso"
+        iso_file.write_bytes(b"dummy")
+
+        captured = {}
+
+        def fake_run(cmd, **kwargs):
+            captured["cmd"] = cmd
+            captured["env"] = kwargs.get("env", {})
+            return subprocess.CompletedProcess(
+                cmd, 0,
+                stdout='{"drive_letter":"G","already_mounted":false}\n',
+                stderr=""
+            )
+
+        mgr = iso_handler.IsoManager()
+        with patch("sys.platform", "win32"), \
+             patch("iso_handler.subprocess.run", side_effect=fake_run), \
+             patch("os.path.isdir", return_value=True):
+            info = mgr.mount_iso(str(iso_file))
+
+        self.assertEqual(info.drive_letter, "G")
+        self.assertEqual(info.mount_root, "G:\\")
+        self.assertTrue(info.mounted_by_app)
+        self.assertEqual(info.iso_name, iso_file.name)
+        self.assertEqual(captured["env"].get("DRP_ISO_PATH"), str(iso_file.resolve()))
+
+    def test_mount_already_attached_preserves_external_mount_on_dismount(self):
+        iso_file = Path(self.temp_dir) / "external.iso"
+        iso_file.write_bytes(b"dummy")
+
+        call_count = {"dismount": 0}
+
+        def fake_run(cmd, **kwargs):
+            script = cmd[-1]
+            if "Dismount-DiskImage" in script:
+                call_count["dismount"] += 1
+                return subprocess.CompletedProcess(cmd, 0, stdout='{"dismounted":true}\n', stderr="")
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"drive_letter":"H","already_mounted":true}\n', stderr="")
+
+        mgr = iso_handler.IsoManager()
+        with patch("sys.platform", "win32"), \
+             patch("iso_handler.subprocess.run", side_effect=fake_run), \
+             patch("os.path.isdir", return_value=True):
+            info = mgr.mount_iso(str(iso_file))
+            self.assertFalse(info.mounted_by_app)
+
+            # Soft dismount should NOT dismount an externally mounted ISO
+            res_soft = mgr.dismount_iso(force=False)
+            self.assertFalse(res_soft)
+            self.assertEqual(call_count["dismount"], 0)
+            self.assertIsNone(mgr.active_mount)
+
+            # Re-mount and force dismount (e.g. explicit Eject) SHOULD dismount
+            mgr.mount_iso(str(iso_file))
+            res_force = mgr.dismount_iso(force=True)
+            self.assertTrue(res_force)
+            self.assertEqual(call_count["dismount"], 1)
+
+    def test_mount_failure_raises_iso_mount_error(self):
+        iso_file = Path(self.temp_dir) / "broken.iso"
+        iso_file.write_bytes(b"corrupt")
+
+        def fake_run(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="The disc image file is corrupted.")
+
+        mgr = iso_handler.IsoManager()
+        with patch("sys.platform", "win32"), \
+             patch("iso_handler.subprocess.run", side_effect=fake_run):
+            with self.assertRaises(iso_handler.IsoMountError):
+                mgr.mount_iso(str(iso_file))
+        self.assertIsNone(mgr.active_mount)
+
+    def test_switching_iso_dismounts_previous_app_mount(self):
+        iso1 = Path(self.temp_dir) / "disc1.iso"
+        iso2 = Path(self.temp_dir) / "disc2.iso"
+        iso1.write_bytes(b"1")
+        iso2.write_bytes(b"2")
+
+        dismounted_paths = []
+
+        def fake_run(cmd, **kwargs):
+            script = cmd[-1]
+            env_path = kwargs.get("env", {}).get("DRP_ISO_PATH", "")
+            if "Dismount-DiskImage" in script:
+                dismounted_paths.append(env_path)
+                return subprocess.CompletedProcess(cmd, 0, stdout='{"dismounted":true}\n', stderr="")
+            letter = "F" if env_path.endswith("disc1.iso") else "G"
+            return subprocess.CompletedProcess(
+                cmd, 0,
+                stdout=f'{{"drive_letter":"{letter}","already_mounted":false}}\n',
+                stderr=""
+            )
+
+        mgr = iso_handler.IsoManager()
+        with patch("sys.platform", "win32"), \
+             patch("iso_handler.subprocess.run", side_effect=fake_run), \
+             patch("os.path.isdir", return_value=True):
+            info1 = mgr.mount_iso(str(iso1))
+            self.assertEqual(info1.drive_letter, "F")
+            info2 = mgr.mount_iso(str(iso2))
+            self.assertEqual(info2.drive_letter, "G")
+
+        self.assertEqual(len(dismounted_paths), 1)
+        self.assertEqual(dismounted_paths[0], str(iso1.resolve()))
+
+    def test_locale_files_contain_iso_keys(self):
+        required_keys = [
+            ("header", "dismount_iso"),
+            ("source", "browse_iso"),
+            ("source", "select_iso_title"),
+            ("source", "iso_filetype"),
+            ("source", "all_files"),
+            ("drive", "mounting_iso"),
+            ("drive", "iso_selected"),
+            ("drive", "iso_label"),
+            ("messageboxes", "dismount_iso_title"),
+            ("messageboxes", "dismount_iso_msg"),
+            ("messageboxes", "done_title"),
+            ("messageboxes", "done_msg"),
+            ("messageboxes", "iso_mount_err_title"),
+            ("log", "iso_mounting"),
+            ("log", "iso_mounted"),
+            ("log", "iso_dismounted"),
+            ("log", "iso_mount_failed"),
+        ]
+        for fname in ("en.json", "zh-CN.json", "zh-TW.json"):
+            with open(PROJECT_ROOT / fname, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            for section, key in required_keys:
+                self.assertIn(section, data, f"{fname} missing section {section}")
+                self.assertIn(key, data[section], f"{fname} missing {section}.{key}")
+                self.assertTrue(data[section][key], f"{fname} empty {section}.{key}")
+
+    def test_gui_iso_button_polling_and_cleanup(self):
+        with patch("tkinter.Tk") as mock_tk:
+            app = _make_headless_app()
+            self.assertTrue(hasattr(app, "_browse_iso_btn"))
+            self.assertTrue(hasattr(app, "_iso_manager"))
+
+            fake_mount = iso_handler.IsoMountInfo(
+                iso_path=str(Path(self.temp_dir) / "sample.iso"),
+                drive_letter="Z",
+                mount_root="Z:\\",
+                mounted_by_app=True,
+            )
+            check = disc_detector.DiscCheckResult(True, "DVD-Video", is_vcd=False, is_dvd=True)
+
+            with patch.object(vcd_ripper, "get_volume_label", return_value="SAMPLE_DVD"):
+                app._apply_iso_mount_check(fake_mount, check)
+
+            self.assertEqual(app._source_type, "DVD")
+            self.assertEqual(app._vcd_path.get(), "Z:\\")
+            self.assertEqual(app._active_iso_info, fake_mount)
+            self.assertIn("sample.iso", app._drive_lbl.cget("text"))
+
+            # Polling while ISO is still present should preserve ISO state
+            with patch.object(app._iso_manager, "is_mount_active", return_value=True):
+                app._apply_poll_results(["Z:\\"], [], [("Z:\\", check)], [], False, None)
+            self.assertEqual(app._active_iso_info, fake_mount)
+            self.assertIn("sample.iso", app._drive_lbl.cget("text"))
+
+            # Polling when ISO is externally unmounted should clear state
+            with patch.object(app._iso_manager, "is_mount_active", return_value=False), \
+                 patch.object(app._iso_manager, "dismount_iso", return_value=False):
+                app._apply_poll_results([], [], [], [], False, None)
+            self.assertIsNone(app._active_iso_info)
+            self.assertEqual(app._vcd_path.get(), "")
+
+            # on_close must invoke dismount_all
+            with patch.object(app._iso_manager, "dismount_all") as mock_dismount_all, \
+                 patch.object(vcd_ripper, "release_single_instance_lock"):
+                app.on_close()
+                mock_dismount_all.assert_called()
+
+            mock_tk.assert_not_called()
+
+    def test_real_dvd9_iso_mount_scan_and_rip(self):
+        """End-to-end verification using the real DVD9 ISO in tests/."""
+        if sys.platform != "win32":
+            self.skipTest("Windows native ISO mounting required.")
+        if not self.REAL_DVD9_ISO.is_file():
+            self.skipTest(f"Test ISO not found: {self.REAL_DVD9_ISO}")
+
+        ffmpeg = get_bundled_ffmpeg()
+        ffprobe = get_bundled_ffprobe()
+        handbrake = dvd_engine.find_handbrake()
+        if not ffmpeg or not ffprobe:
+            self.skipTest("Bundled FFmpeg/FFprobe not available.")
+
+        mgr = iso_handler.IsoManager()
+        mount_info = None
+        try:
+            # 1. Mount the real DVD9 ISO
+            mount_info = mgr.mount_iso(str(self.REAL_DVD9_ISO))
+            self.assertTrue(os.path.isdir(mount_info.mount_root))
+
+            # 2. Detect disc type
+            check = disc_detector.detect_disc(mount_info.mount_root)
+            self.assertTrue(check.is_valid, f"Expected valid disc, got: {check}")
+            self.assertTrue(check.is_dvd, f"Expected DVD-Video, got: {check}")
+            self.assertEqual(check.disc_type, "DVD-Video")
+
+            # 3. Locate VIDEO_TS & verify not CSS-encrypted
+            video_ts = dvd_engine.find_video_ts_dir(mount_info.mount_root)
+            self.assertIsNotNone(video_ts, "VIDEO_TS directory not found inside mounted ISO")
+            is_enc, enc_reason = dvd_engine.check_dvd_encryption(str(video_ts))
+            self.assertFalse(is_enc, f"Unexpected CSS encryption on test ISO: {enc_reason}")
+
+            # 4. Scan DVD titles using direct_ifo and auto modes
+            titles_ifo = dvd_engine.scan_dvd_titles(
+                mount_info.mount_root,
+                ffmpeg,
+                ffprobe,
+                handbrake,
+                scanner_mode="direct_ifo",
+            )
+            self.assertGreater(len(titles_ifo), 0, "Direct IFO scan found 0 titles in DVD9 ISO")
+            self.assertGreater(titles_ifo[0].get("duration", 0), 0)
+
+            titles_auto = dvd_engine.scan_dvd_titles(
+                mount_info.mount_root,
+                ffmpeg,
+                ffprobe,
+                handbrake,
+                scanner_mode="auto",
+            )
+            self.assertGreater(len(titles_auto), 0, "Auto scan found 0 titles in DVD9 ISO")
+
+            # 5. Rip a short chapter / 3-second clip from the mounted ISO to verify full rip pipeline
+            target_title = titles_auto[0]
+            out_mp4 = os.path.join(self.temp_dir, "iso_rip_verify.mp4")
+
+            # Use a short 3-second cap on FFmpeg rip job from the mounted ISO's VOBs to keep test fast
+            vob_files = target_title.get("vob_files") or titles_ifo[0].get("vob_files") or []
+            self.assertGreater(len(vob_files), 0, "No VOB files associated with scanned DVD title")
+
+            cmd, out_mp4, temp_concat = dvd_engine.prepare_dvd_rip_job(
+                ffmpeg_path=ffmpeg,
+                dvd_source=mount_info.mount_root,
+                title_dict=titles_ifo[0],
+                out_dir=self.temp_dir,
+                output_format="MP4",
+                custom_output_filename="iso_rip_verify.mp4",
+            )
+            try:
+                # Insert -t 3 right before output path so the end-to-end rip verifies real decoding/encoding quickly
+                fast_cmd = cmd[:-1] + ["-t", "3", cmd[-1]]
+                res = subprocess.run(
+                    fast_cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    **dvd_engine.get_subprocess_kwargs()
+                )
+            finally:
+                if temp_concat and os.path.isfile(temp_concat):
+                    try:
+                        os.remove(temp_concat)
+                    except OSError:
+                        pass
+
+            self.assertEqual(res.returncode, 0, f"FFmpeg rip from mounted ISO failed: {res.stderr[-500:]}")
+            self.assertTrue(os.path.isfile(out_mp4))
+            self.assertGreater(os.path.getsize(out_mp4), 10_000)
+
+            is_valid, val_msg = dvd_engine.validate_ripped_media(
+                ffprobe_path=ffprobe,
+                file_path=out_mp4,
+                is_audio_only=False,
+                expected_format="MP4",
+                ffmpeg_path=ffmpeg,
+            )
+            self.assertTrue(is_valid, f"Ripped MP4 failed validation: {val_msg}")
+        finally:
+            if mount_info is not None:
+                mgr.dismount_iso(mount_info.iso_path, force=False)
+
+    def test_rip_done_prompts_depend_on_source_kind(self):
+        """
+        Verify post-rip prompt logic across physical disc, ISO, folder, and empty sources
+        using a 100% headless app stub (no desktop GUI windows spawned):
+        - Physical disc: asks Eject Disc?
+        - ISO image: asks Dismount ISO? (never Eject Disc?) and dismounts if confirmed
+        - Local folder: shows Ripping Complete info (never asks to eject/dismount)
+        """
+        with patch("tkinter.Tk") as mock_tk:
+            app = _make_headless_app()
+            app._auto_open_folder.set(False)
+
+            # 1. ISO source -> must ask Dismount ISO, NOT Eject Disc
+            fake_mount = iso_handler.IsoMountInfo(
+                iso_path=str(Path(self.temp_dir) / "movie.iso"),
+                drive_letter="Z",
+                mount_root="Z:\\",
+                mounted_by_app=True,
+            )
+            check_dvd = disc_detector.DiscCheckResult(True, "DVD-Video", is_vcd=False, is_dvd=True)
+            with patch.object(vcd_ripper, "get_volume_label", return_value="MOVIE"):
+                app._apply_iso_mount_check(fake_mount, check_dvd)
+
+            self.assertEqual(app._get_source_kind(), "iso")
+            self.assertEqual(app._eject_btn.cget("text"), vcd_ripper.t("header.dismount_iso"))
+
+            with patch("vcd_ripper.messagebox.askyesno", return_value=True) as mock_yesno, \
+                 patch("vcd_ripper.messagebox.showinfo") as mock_info, \
+                 patch.object(app, "_eject_disc") as mock_eject, \
+                 patch.object(app, "_send_windows_notification"):
+                app._rip_done(1, 1, 0, self.temp_dir)
+                mock_yesno.assert_called_once()
+                title_arg = mock_yesno.call_args[0][0]
+                msg_arg = mock_yesno.call_args[0][1]
+                self.assertEqual(title_arg, vcd_ripper.t("messageboxes.dismount_iso_title"))
+                self.assertIn("movie.iso", msg_arg)
+                mock_info.assert_not_called()
+                mock_eject.assert_called_once_with()
+
+            # 2. Local folder source -> must show Ripping Complete, NEVER ask Eject Disc
+            app._active_iso_info = None
+            app._vcd_path.set(self.temp_dir)
+            self.assertEqual(app._get_source_kind(), "folder")
+
+            with patch("vcd_ripper.messagebox.askyesno") as mock_yesno, \
+                 patch("vcd_ripper.messagebox.showinfo") as mock_info, \
+                 patch.object(app, "_eject_disc") as mock_eject, \
+                 patch.object(app, "_send_windows_notification"):
+                app._rip_done(2, 2, 0, self.temp_dir)
+                mock_yesno.assert_not_called()
+                mock_eject.assert_not_called()
+                mock_info.assert_called_once()
+                self.assertEqual(mock_info.call_args[0][0], vcd_ripper.t("messageboxes.done_title"))
+
+            # 3. Physical optical disc source -> must ask Eject Disc?
+            app._active_iso_info = None
+            app._vcd_path.set("G:\\")
+            with patch("vcd_ripper.get_cd_drives", return_value=["G:\\"]):
+                self.assertEqual(app._get_source_kind(), "disc")
+                with patch("vcd_ripper.messagebox.askyesno", return_value=False) as mock_yesno, \
+                     patch("vcd_ripper.messagebox.showinfo") as mock_info, \
+                     patch.object(app, "_send_windows_notification"):
+                    app._rip_done(1, 1, 0, self.temp_dir)
+                    mock_yesno.assert_called_once()
+                    self.assertEqual(mock_yesno.call_args[0][0], vcd_ripper.t("messageboxes.eject_title"))
+                    mock_info.assert_not_called()
+
+            # 4. _eject_disc must never target a non-optical drive letter (e.g. C:\ folder)
+            app._active_iso_info = None
+            app._vcd_path.set(r"C:\Movies\DVD_Rip")
+            with patch("vcd_ripper.get_cd_drives", return_value=[]), \
+                 patch("vcd_ripper.messagebox.showinfo") as mock_info:
+                app._eject_disc()
+                mock_info.assert_called_once()
+                self.assertEqual(mock_info.call_args[0][0], vcd_ripper.t("messageboxes.no_drive_title"))
+
+            mock_tk.assert_not_called()
+
+
+class TestExtractedDVDFolderSupport(unittest.TestCase):
+    """
+    100% silent & headless tests for extracted DVD folders (flat IFO/VOB folders
+    like tests/MG-7071, partial VTS folders without VIDEO_TS.IFO, and loose VOBs).
+    Spawns ZERO desktop GUI windows.
+    """
+
+    REAL_MG7071_DIR = PROJECT_ROOT / "tests" / "MG-7071"
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp(prefix="drp_extdvd_test_")
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def test_detect_flat_partial_and_loose_vob_dvd_folders(self):
+        # 1. Flat extracted DVD folder (VIDEO_TS.IFO + VTS_01_1.VOB, no VIDEO_TS subfolder)
+        flat_dir = Path(self.temp_dir) / "flat_dvd"
+        flat_dir.mkdir()
+        (flat_dir / "VIDEO_TS.IFO").write_bytes(b"DVDVIDEO-VMG")
+        (flat_dir / "VTS_01_1.VOB").write_bytes(b"\x00" * 16)
+        res_flat = disc_detector.detect_disc(str(flat_dir))
+        self.assertTrue(res_flat.is_valid)
+        self.assertTrue(res_flat.is_dvd)
+        self.assertFalse(res_flat.is_vcd)
+        self.assertEqual(res_flat.disc_type, "DVD-Video")
+
+        # 2. Partial extracted DVD folder (VTS_01_0.IFO + VTS_01_1.VOB, missing VIDEO_TS.IFO)
+        partial_dir = Path(self.temp_dir) / "partial_dvd"
+        partial_dir.mkdir()
+        (partial_dir / "VTS_01_0.IFO").write_bytes(b"DVDVIDEO-VTS")
+        (partial_dir / "VTS_01_1.VOB").write_bytes(b"\x00" * 16)
+        res_partial = disc_detector.detect_disc(str(partial_dir))
+        self.assertTrue(res_partial.is_valid)
+        self.assertTrue(res_partial.is_dvd)
+        self.assertEqual(res_partial.disc_type, "DVD-Video")
+
+        # 3. Loose .VOB-only folder (no IFOs at all)
+        loose_dir = Path(self.temp_dir) / "loose_vob"
+        loose_dir.mkdir()
+        (loose_dir / "clip_01.vob").write_bytes(b"\x00" * 16)
+        res_loose = disc_detector.detect_disc(str(loose_dir))
+        self.assertTrue(res_loose.is_valid)
+        self.assertTrue(res_loose.is_dvd)
+        self.assertEqual(res_loose.disc_type, "DVD-Video")
+
+        # 4. Non-DVD plain data folder must still report Data Disc
+        data_dir = Path(self.temp_dir) / "plain_data"
+        data_dir.mkdir()
+        (data_dir / "readme.txt").write_text("notes", encoding="utf-8")
+        (data_dir / "photo.jpg").write_bytes(b"\xff\xd8\xff")
+        res_data = disc_detector.detect_disc(str(data_dir))
+        self.assertFalse(res_data.is_valid)
+        self.assertFalse(res_data.is_dvd)
+        self.assertEqual(res_data.disc_type, "Data Disc")
+
+    def test_dvd_engine_find_and_scan_partial_and_loose_vob_folders(self):
+        ffmpeg = get_bundled_ffmpeg()
+        ffprobe = get_bundled_ffprobe()
+        if not ffmpeg or not ffprobe:
+            self.skipTest("Bundled FFmpeg/FFprobe not available.")
+
+        # 1. Partial extracted folder: VTS_01_1.VOB without VIDEO_TS.IFO
+        partial_dir = Path(self.temp_dir) / "partial_vts"
+        partial_dir.mkdir()
+        vob1 = partial_dir / "VTS_01_1.VOB"
+        create_synthetic_mpeg2_vob(str(vob1), duration_sec=1.2)
+        stray_vob = partial_dir / "VTS_01_2-2.vob"
+        stray_vob.write_bytes(b"\x00" * 128)
+
+        found_partial = dvd_engine.find_video_ts_dir(str(partial_dir))
+        self.assertEqual(found_partial, partial_dir)
+
+        titles_partial = dvd_engine.scan_dvd_structure(str(partial_dir), ffprobe_path=ffprobe)
+        self.assertEqual(len(titles_partial), 1)
+        self.assertGreater(titles_partial[0]["duration"], 0.5)
+        self.assertEqual(len(titles_partial[0]["vob_files"]), 1)
+        self.assertTrue(titles_partial[0]["vob_files"][0].endswith("VTS_01_1.VOB"))
+
+        # Verify prepare_dvd_rip_job fallback excludes stray VTS_01_2-2.vob
+        with patch.object(dvd_engine, "check_dvdvideo_support", return_value=(False, None)):
+            _, _, temp_concat = dvd_engine.prepare_dvd_rip_job(
+                ffmpeg_path=ffmpeg,
+                dvd_source=str(partial_dir),
+                title_dict={"title_number": 1, "vts_number": 1, "vob_files": []},
+                out_dir=self.temp_dir,
+                output_format="MP4",
+                temp_dir=self.temp_dir,
+            )
+        try:
+            self.assertIsNotNone(temp_concat)
+            concat_txt = Path(temp_concat).read_text(encoding="utf-8")
+            self.assertIn("VTS_01_1.VOB", concat_txt)
+            self.assertNotIn("VTS_01_2-2.vob", concat_txt)
+        finally:
+            if temp_concat and os.path.isfile(temp_concat):
+                os.remove(temp_concat)
+
+        # 2. Loose .VOB-only folder (no IFOs, non-VTS filename)
+        loose_dir = Path(self.temp_dir) / "loose_vobs"
+        loose_dir.mkdir()
+        loose_clip = loose_dir / "concert_clip.vob"
+        create_synthetic_mpeg2_vob(str(loose_clip), duration_sec=1.5)
+
+        found_loose = dvd_engine.find_video_ts_dir(str(loose_dir))
+        self.assertEqual(found_loose, loose_dir)
+
+        titles_loose = dvd_engine.scan_dvd_structure(str(loose_dir), ffprobe_path=ffprobe)
+        self.assertEqual(len(titles_loose), 1)
+        self.assertGreater(titles_loose[0]["duration"], 0.5)
+        self.assertEqual(titles_loose[0]["custom_stem"], "concert_clip")
+        self.assertGreater(len(titles_loose[0]["audio_tracks"]), 0)
+
+    def test_headless_gui_local_folder_display_polling_and_refresh(self):
+        with patch("tkinter.Tk") as mock_tk:
+            app = _make_headless_app()
+
+            mg_folder = Path(self.temp_dir) / "MG-7071"
+            mg_folder.mkdir()
+            (mg_folder / "VIDEO_TS.IFO").write_bytes(b"DVDVIDEO-VMG")
+            (mg_folder / "VTS_01_1.VOB").write_bytes(b"\x00" * 16)
+
+            # 1. Folder display name must use folder name (not C: drive volume label)
+            self.assertEqual(app._get_folder_display_name(str(mg_folder)), "MG-7071")
+            video_ts_sub = Path(self.temp_dir) / "ConcertDVD" / "VIDEO_TS"
+            self.assertEqual(app._get_folder_display_name(str(video_ts_sub)), "ConcertDVD")
+
+            # 2. Applying browse check shows MG-7071 and sets folder kind
+            dvd_check = disc_detector.DiscCheckResult(True, "DVD-Video", is_vcd=False, is_dvd=True)
+            app._apply_browse_check(str(mg_folder), dvd_check)
+            self.assertEqual(app._source_type, "DVD")
+            self.assertEqual(app._vcd_path.get(), str(mg_folder))
+            self.assertEqual(app._get_source_kind(), "folder")
+            self.assertEqual(app._batch_base_name, "MG-7071")
+            self.assertEqual(app._drive_lbl.cget("text"), "📀  MG-7071")
+
+            # 3. 3-second drive poll must preserve local folder UI state
+            app._apply_poll_results(["G:\\"], [], [], [], False, None)
+            self.assertEqual(app._vcd_path.get(), str(mg_folder))
+            self.assertEqual(app._drive_lbl.cget("text"), "📀  MG-7071")
+
+            # 4. _refresh_ui (e.g. language switch) must keep MG-7071 (not 'DVD on C:')
+            app._refresh_ui()
+            self.assertEqual(app._drive_lbl.cget("text"), "📀  MG-7071")
+            self.assertEqual(app._detected_drive_lbl.cget("text"), "")
+
+            # 5. If folder is deleted externally, poll clears disc info cleanly
+            shutil.rmtree(mg_folder)
+            app._apply_poll_results(["G:\\"], [], [], [], False, None)
+            self.assertEqual(app._vcd_path.get(), "")
+            self.assertEqual(app._source_type, "NONE")
+
+            mock_tk.assert_not_called()
+
+    def test_real_mg7071_folder_detect_scan_and_rip(self):
+        """Silent end-to-end verification using real extracted DVD folder tests/MG-7071."""
+        if not self.REAL_MG7071_DIR.is_dir():
+            self.skipTest(f"Test folder not found: {self.REAL_MG7071_DIR}")
+
+        ffmpeg = get_bundled_ffmpeg()
+        ffprobe = get_bundled_ffprobe()
+        handbrake = dvd_engine.find_handbrake()
+        if not ffmpeg or not ffprobe:
+            self.skipTest("Bundled FFmpeg/FFprobe not available.")
+
+        mg_path = str(self.REAL_MG7071_DIR)
+        try:
+            # 1. Disc detector recognizes MG-7071 as DVD-Video (not Data Disc)
+            check = disc_detector.detect_disc(mg_path)
+            self.assertTrue(check.is_valid, f"Expected valid disc for MG-7071, got: {check}")
+            self.assertTrue(check.is_dvd, f"Expected DVD-Video for MG-7071, got: {check}")
+            self.assertEqual(check.disc_type, "DVD-Video")
+
+            # 2. DVD engine locates folder & verifies unencrypted
+            found_dir = dvd_engine.find_video_ts_dir(mg_path)
+            self.assertIsNotNone(found_dir)
+            self.assertEqual(found_dir.resolve(), self.REAL_MG7071_DIR.resolve())
+            is_enc, enc_reason = dvd_engine.check_dvd_encryption(str(found_dir))
+            self.assertFalse(is_enc, f"Unexpected CSS encryption: {enc_reason}")
+
+            # 3. Direct IFO and Auto (HandBrakeCLI) scans find Title 01 with 40 chapters & exclude VTS_01_2-2.vob
+            titles_ifo = dvd_engine.scan_dvd_titles(
+                mg_path, ffmpeg, ffprobe, handbrake, scanner_mode="direct_ifo"
+            )
+            self.assertEqual(len(titles_ifo), 1)
+            self.assertGreater(titles_ifo[0].get("duration", 0), 9000)
+            self.assertEqual(titles_ifo[0].get("chapter_count"), 40)
+            ifo_vob_names = [Path(v).name.upper() for v in titles_ifo[0].get("vob_files", [])]
+            self.assertEqual(ifo_vob_names, [f"VTS_01_{i}.VOB" for i in range(1, 6)])
+            self.assertNotIn("VTS_01_2-2.VOB", ifo_vob_names)
+
+            titles_auto = dvd_engine.scan_dvd_titles(
+                mg_path, ffmpeg, ffprobe, handbrake, scanner_mode="auto"
+            )
+            self.assertGreater(len(titles_auto), 0)
+            self.assertEqual(titles_auto[0].get("chapter_count"), 40)
+
+            # 4. Verify HandBrakeCLI chapter command generation if HandBrakeCLI is present
+            if handbrake and os.path.isfile(handbrake):
+                hb_val = dvd_engine.validate_handbrake_source(handbrake, mg_path)
+                self.assertTrue(hb_val.success, f"HandBrake validation failed: {hb_val.error_message}")
+                ch1 = titles_auto[0]["chapters_data"][0]
+                hb_cmd, hb_out = dvd_engine.prepare_dvd_handbrake_rip_job(
+                    handbrake_path=handbrake,
+                    dvd_source=mg_path,
+                    title_dict=titles_auto[0],
+                    chapter_dict=ch1,
+                    out_dir=self.temp_dir,
+                    val_res=hb_val,
+                )
+                self.assertIn("-c", hb_cmd)
+                self.assertIn("1-1", hb_cmd)
+                self.assertTrue(hb_out.endswith(".mp4"))
+
+            # 5. Execute a silent 3-second MP4 rip and validate output media
+            cmd, out_mp4, temp_concat = dvd_engine.prepare_dvd_rip_job(
+                ffmpeg_path=ffmpeg,
+                dvd_source=mg_path,
+                title_dict=titles_ifo[0],
+                out_dir=self.temp_dir,
+                output_format="MP4",
+                custom_output_filename="mg7071_rip_verify.mp4",
+            )
+            try:
+                fast_cmd = cmd[:-1] + ["-t", "3", cmd[-1]]
+                res = subprocess.run(
+                    fast_cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    **dvd_engine.get_subprocess_kwargs(),
+                )
+            finally:
+                if temp_concat and os.path.isfile(temp_concat):
+                    try:
+                        os.remove(temp_concat)
+                    except OSError:
+                        pass
+
+            self.assertEqual(res.returncode, 0, f"FFmpeg rip from MG-7071 failed: {res.stderr[-500:]}")
+            self.assertTrue(os.path.isfile(out_mp4))
+            self.assertGreater(os.path.getsize(out_mp4), 10_000)
+
+            is_valid, val_msg = dvd_engine.validate_ripped_media(
+                ffprobe_path=ffprobe,
+                file_path=out_mp4,
+                is_audio_only=False,
+                expected_format="MP4",
+                ffmpeg_path=ffmpeg,
+            )
+            self.assertTrue(is_valid, f"MG-7071 ripped MP4 failed validation: {val_msg}")
+        finally:
+            dvd_engine.clear_staged_dvd_sources()
+
+    def test_vob_repair_staging_and_vob_concat_fallback(self):
+        """
+        Verify non-destructive VOB segment repair staging and force_vob_concat fallback.
+        """
+        ffmpeg = get_bundled_ffmpeg()
+        if not ffmpeg:
+            self.skipTest("Bundled FFmpeg not available.")
+
+        dvd_dir = Path(self.temp_dir) / "repaired_dvd"
+        dvd_dir.mkdir()
+        # Non-final segment 1 is truncated; segment 1-2 is exact 1 GiB split size with valid MPEG-PS header
+        trunc_v1 = dvd_dir / "VTS_01_1.VOB"
+        alt_v1 = dvd_dir / "VTS_01_1-2.vob"
+        seg_v2 = dvd_dir / "VTS_01_2.VOB"
+        trunc_v1.write_bytes(b"\x00\x00\x01\xba" + b"\x00" * 1020)
+        with open(alt_v1, "wb") as fh:
+            fh.write(b"\x00\x00\x01\xba")
+            fh.seek(dvd_engine._STD_DVD_VOB_SPLIT_BYTES - 1)
+            fh.write(b"\x00")
+        seg_v2.write_bytes(b"\x00\x00\x01\xba" + b"\x00" * 2044)
+
+        try:
+            repairs = dvd_engine.resolve_vts_vob_repairs(dvd_dir)
+            self.assertEqual(repairs.get("VTS_01_1.VOB"), alt_v1)
+
+            eff_source, stage_root, summary = dvd_engine.prepare_effective_dvd_source(str(dvd_dir))
+            self.assertIsNotNone(stage_root)
+            self.assertEqual(eff_source, stage_root)
+            self.assertEqual(summary, {"VTS_01_1.VOB": "VTS_01_1-2.vob"})
+            staged_v1 = Path(stage_root) / "VIDEO_TS" / "VTS_01_1.VOB"
+            self.assertTrue(staged_v1.is_file())
+            self.assertEqual(staged_v1.stat().st_size, dvd_engine._STD_DVD_VOB_SPLIT_BYTES)
+            # Original truncated file untouched
+            self.assertEqual(trunc_v1.stat().st_size, 1024)
+
+            # Verify force_vob_concat bypasses -f dvdvideo and produces -f concat
+            title_stub = {"title_number": 1, "vts_number": 1, "vob_files": []}
+            chap_stub = {"chapter_number": 2, "start_time": 10.0, "end_time": 20.0, "duration": 10.0, "is_valid_timing": True}
+            t_cmd, _, t_concat = dvd_engine.prepare_dvd_rip_job(
+                ffmpeg, str(dvd_dir), title_stub, self.temp_dir, "MP4",
+                temp_dir=self.temp_dir, force_vob_concat=True
+            )
+            c_cmd, _, c_concat = dvd_engine.prepare_dvd_chapter_rip_job(
+                ffmpeg, str(dvd_dir), title_stub, chap_stub, self.temp_dir, "MP4",
+                temp_dir=self.temp_dir, force_vob_concat=True
+            )
+            try:
+                self.assertIn("concat", t_cmd)
+                self.assertNotIn("dvdvideo", t_cmd)
+                self.assertIn("concat", c_cmd)
+                self.assertNotIn("dvdvideo", c_cmd)
+                concat_body = Path(c_concat).read_text(encoding="utf-8")
+                self.assertIn(str(staged_v1).replace("\\", "/"), concat_body)
+            finally:
+                for tc in (t_concat, c_concat):
+                    if tc and os.path.isfile(tc):
+                        os.remove(tc)
+        finally:
+            dvd_engine.clear_staged_dvd_sources()
+
+        self.assertFalse(os.path.isdir(stage_root))
+        self.assertTrue(trunc_v1.is_file())
+        self.assertTrue(alt_v1.is_file())
+
+    def test_real_mg7071_chapters_12_to_40_silent_rip(self):
+        """
+        Regression test for the 261-byte empty output bug on MG-7071 chapters 12..40.
+        Silently verifies FFmpeg (chapters 1, 11, 12, 13, 20, 40) and HandBrakeCLI (chapter 40)
+        produce valid MP4s while leaving tests/MG-7071 files completely untouched.
+        """
+        if not self.REAL_MG7071_DIR.is_dir():
+            self.skipTest(f"Test folder not found: {self.REAL_MG7071_DIR}")
+
+        ffmpeg = get_bundled_ffmpeg()
+        ffprobe = get_bundled_ffprobe()
+        handbrake = dvd_engine.find_handbrake()
+        if not ffmpeg or not ffprobe:
+            self.skipTest("Bundled FFmpeg/FFprobe not available.")
+
+        orig_v2 = self.REAL_MG7071_DIR / "VTS_01_2.VOB"
+        orig_v2_2 = self.REAL_MG7071_DIR / "VTS_01_2-2.vob"
+        orig_v2_size = orig_v2.stat().st_size
+        orig_v2_2_size = orig_v2_2.stat().st_size
+        mg_path = str(self.REAL_MG7071_DIR)
+
+        try:
+            eff_source, stage_root, repairs = dvd_engine.prepare_effective_dvd_source(mg_path)
+            self.assertIsNotNone(stage_root)
+            self.assertEqual(repairs.get("VTS_01_2.VOB"), "VTS_01_2-2.vob")
+            staged_v2 = Path(stage_root) / "VIDEO_TS" / "VTS_01_2.VOB"
+            self.assertEqual(staged_v2.stat().st_size, orig_v2_2_size)
+
+            titles = dvd_engine.scan_dvd_titles(mg_path, ffmpeg, ffprobe, handbrake, scanner_mode="auto")
+            self.assertEqual(len(titles), 1)
+            t0 = titles[0]
+            self.assertEqual(len(t0["chapters_data"]), 40)
+
+            for ch_num in (1, 11, 12, 13, 20, 40):
+                ch = t0["chapters_data"][ch_num - 1]
+                ff_cmd, ff_out, tc = dvd_engine.prepare_dvd_chapter_rip_job(
+                    ffmpeg_path=ffmpeg,
+                    dvd_source=mg_path,
+                    title_dict=t0,
+                    chapter_dict=ch,
+                    out_dir=self.temp_dir,
+                    output_format="MP4",
+                    custom_output_filename=f"mg7071_ff_ch{ch_num:02d}.mp4",
+                )
+                try:
+                    fast_cmd = ff_cmd[:-1] + ["-t", "2", ff_cmd[-1]]
+                    r_ff = subprocess.run(
+                        fast_cmd,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                        **dvd_engine.get_subprocess_kwargs(),
+                    )
+                finally:
+                    if tc and os.path.isfile(tc):
+                        os.remove(tc)
+
+                self.assertEqual(r_ff.returncode, 0, f"FFmpeg Ch {ch_num} failed: {r_ff.stderr[-400:]}")
+                self.assertGreater(os.path.getsize(ff_out), 10_000, f"FFmpeg Ch {ch_num} undersized")
+                is_valid, val_msg = dvd_engine.validate_ripped_media(
+                    ffprobe, ff_out, is_audio_only=False, expected_format="MP4", ffmpeg_path=ffmpeg
+                )
+                self.assertTrue(is_valid, f"FFmpeg Ch {ch_num} invalid: {val_msg}")
+
+            if handbrake and os.path.isfile(handbrake):
+                hb_val = dvd_engine.validate_handbrake_source(handbrake, mg_path)
+                self.assertTrue(hb_val.success)
+                ch40 = t0["chapters_data"][39]
+                hb_cmd, hb_out = dvd_engine.prepare_dvd_handbrake_rip_job(
+                    handbrake_path=handbrake,
+                    dvd_source=mg_path,
+                    title_dict=t0,
+                    chapter_dict=ch40,
+                    out_dir=self.temp_dir,
+                    val_res=hb_val,
+                    custom_output_filename="mg7071_hb_ch40.mp4",
+                )
+                r_hb = subprocess.run(
+                    hb_cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=90,
+                    **dvd_engine.get_subprocess_kwargs(),
+                )
+                self.assertEqual(r_hb.returncode, 0, f"HandBrake Ch 40 failed: {r_hb.stderr[-400:]}")
+                self.assertGreater(os.path.getsize(hb_out), 10_000)
+                is_valid, val_msg = dvd_engine.validate_ripped_media(
+                    ffprobe, hb_out, is_audio_only=False, expected_format="MP4", ffmpeg_path=ffmpeg
+                )
+                self.assertTrue(is_valid, f"HandBrake Ch 40 invalid: {val_msg}")
+        finally:
+            dvd_engine.clear_staged_dvd_sources()
+
+        self.assertFalse(os.path.isdir(stage_root))
+        self.assertEqual(orig_v2.stat().st_size, orig_v2_size)
+        self.assertEqual(orig_v2_2.stat().st_size, orig_v2_2_size)
+
+
+class TestRefactorAndProFeatures(unittest.TestCase):
+    """
+    100% silent & headless test suite for Option A global refactoring fixes and pro features.
+    Zero GUI windows are ever instantiated.
+    """
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp(prefix="drp_refactor_test_")
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    # 1. disc_detector fixes
+    def test_disc_detector_error_classification_and_empty_vcd_guard(self):
+        # Empty MPEGAV folder must NOT be misclassified as VCD-Video
+        empty_vcd = Path(self.temp_dir) / "empty_vcd"
+        (empty_vcd / "MPEGAV").mkdir(parents=True)
+        res_empty = disc_detector.detect_disc(str(empty_vcd))
+        self.assertFalse(res_empty.is_vcd)
+        self.assertFalse(res_empty.is_valid)
+
+        # Simulated unreadable disc winerror (1117 CRC / I/O error) vs empty drive (21)
+        with patch.object(disc_detector.Path, "exists", return_value=True), \
+             patch.object(disc_detector.Path, "is_dir", return_value=True), \
+             patch.object(disc_detector.Path, "iterdir", side_effect=OSError(0, "I/O error", None, 1117)), \
+             patch("disc_detector.flush_optical_drive_cache"):
+            res_unreadable = disc_detector.detect_disc("D:\\")
+            self.assertEqual(res_unreadable.disc_type, "Unreadable Disc")
+            self.assertFalse(res_unreadable.is_valid)
+
+        with patch.object(disc_detector.Path, "exists", return_value=True), \
+             patch.object(disc_detector.Path, "is_dir", return_value=True), \
+             patch.object(disc_detector.Path, "iterdir", side_effect=OSError(0, "Device not ready", None, 21)), \
+             patch("disc_detector.flush_optical_drive_cache"):
+            res_no_media = disc_detector.detect_disc("D:\\")
+            self.assertEqual(res_no_media.disc_type, "Empty Drive")
+
+        # Stale VIDEO_TS cache-flush retry should re-inspect refreshed directory on optical drive root
+        class _FakeEntry:
+            def __init__(self, name, is_d=False):
+                self.name = name
+                self._is_d = is_d
+            def is_file(self):
+                return not self._is_d
+            def is_dir(self):
+                return self._is_d
+
+        vts_dir_obj = MagicMock()
+        vts_dir_obj.name = "VIDEO_TS"
+        vts_dir_obj.is_dir.return_value = True
+        vts_dir_obj.is_file.return_value = False
+
+        scan_calls = [0]
+        def smart_scandir(p):
+            scan_calls[0] += 1
+            if scan_calls[0] == 1:
+                raise OSError("stale handle")
+            entries = [_FakeEntry("VIDEO_TS.IFO"), _FakeEntry("VTS_01_1.VOB")]
+            return MagicMock(__enter__=lambda s: iter(entries), __exit__=lambda s, *a: False)
+
+        with patch.object(disc_detector.Path, "exists", return_value=True), \
+             patch.object(disc_detector.Path, "is_dir", return_value=True), \
+             patch.object(disc_detector.Path, "iterdir", return_value=[vts_dir_obj]), \
+             patch("disc_detector.os.scandir", side_effect=smart_scandir), \
+             patch("disc_detector.flush_optical_drive_cache") as mock_flush:
+            res_retry = disc_detector.detect_disc("Z:\\")
+            self.assertTrue(mock_flush.called)
+            self.assertTrue(res_retry.is_dvd)
+
+        # .cda permission error resilience on e.is_file()
+        cda_entry = MagicMock()
+        cda_entry.name = "Track01.cda"
+        cda_entry.is_file.side_effect = PermissionError("access denied")
+        cda_entry.is_dir.return_value = False
+        with patch.object(disc_detector.Path, "exists", return_value=True), \
+             patch.object(disc_detector.Path, "is_dir", return_value=True), \
+             patch.object(disc_detector.Path, "iterdir", return_value=[cda_entry]):
+            res_perm = disc_detector.detect_disc("Z:\\")
+            self.assertIsNotNone(res_perm)
+
+    # 2. iso_handler fixes
+    def test_iso_handler_orphan_dismount_rollback_and_retain_on_failure(self):
+        iso_file = Path(self.temp_dir) / "sample.iso"
+        iso_file.write_bytes(b"CD001")
+        mgr = iso_handler.IsoManager()
+
+        # Orphan dismount rollback when mount succeeds without drive letter
+        payload_orphan = json.dumps({"attached": True, "drive_letter": ""})
+        ok_proc = MagicMock(returncode=0, stdout=payload_orphan, stderr="")
+        dismount_proc = MagicMock(returncode=0, stdout="", stderr="")
+        with patch("iso_handler._run_powershell_for_iso", side_effect=[ok_proc, dismount_proc]) as mock_run:
+            with self.assertRaises(iso_handler.IsoMountError):
+                mgr.mount_iso(str(iso_file))
+            self.assertEqual(mock_run.call_count, 2)
+
+        # Keep _active_mount on transient dismount failure (returncode != 0)
+        info = iso_handler.IsoMountInfo(
+            iso_path=str(iso_file), drive_letter="X", mount_root="X:\\", mounted_by_app=True
+        )
+        mgr._active_mount = info
+        fail_proc = MagicMock(returncode=1, stdout="", stderr="locked")
+        with patch("iso_handler._run_powershell_for_iso", return_value=fail_proc):
+            res_ok = mgr.dismount_iso(str(iso_file), force=False)
+            self.assertFalse(res_ok)
+            self.assertIs(mgr._active_mount, info)
+
+    # 3. dvd_engine Stage 4 dict compatibility + new pro pipeline options
+    def test_dvd_engine_dict_chapters_overwrite_hw_quality_subtitles(self):
+        # validate_title_chapter_boundaries must accept plain dicts (used by dvd_diagnostics Stage 4)
+        dict_chaps = [
+            {"chapter_number": 1, "start_time": 0.0, "end_time": 120.0, "duration": 120.0},
+            {"chapter_number": 2, "start_time": 120.0, "end_time": 240.0, "duration": 120.0},
+        ]
+        res_ok, errs = dvd_engine.validate_title_chapter_boundaries(dict_chaps, 240.0)
+        self.assertTrue(res_ok)
+        self.assertEqual(errs, [])
+
+        # resolve_output_filepath: rename, skip, overwrite
+        existing = Path(self.temp_dir) / "Title_01.mp4"
+        existing.write_bytes(b"x")
+        p_ren, skip_ren = dvd_engine.resolve_output_filepath(self.temp_dir, "Title_01.mp4", "rename")
+        self.assertFalse(skip_ren)
+        self.assertTrue(p_ren.endswith("Title_01 (1).mp4"))
+
+        p_skp, skip_skp = dvd_engine.resolve_output_filepath(self.temp_dir, "Title_01.mp4", "skip")
+        self.assertTrue(skip_skp)
+        self.assertEqual(os.path.normpath(p_skp), os.path.normpath(str(existing)))
+
+        p_ovw, skip_ovw = dvd_engine.resolve_output_filepath(self.temp_dir, "Title_01.mp4", "overwrite")
+        self.assertFalse(skip_ovw)
+        self.assertEqual(os.path.normpath(p_ovw), os.path.normpath(str(existing)))
+
+        # _build_ffmpeg_mp4_codec_args: deinterlace, quality, GPU encoder, faststart
+        ffmpeg = get_bundled_ffmpeg() or "ffmpeg.exe"
+        with patch.object(dvd_engine, "detect_available_hw_encoders", return_value={"ff_nvenc": True, "ff_qsv": False, "ff_amf": False}):
+            args = dvd_engine._build_ffmpeg_mp4_codec_args(
+                ffmpeg_path=ffmpeg,
+                title_dict={"aspect_ratio": "16:9"},
+                resolved_audio={"channel_count": 2},
+                use_1080p=True,
+                deinterlace="on",
+                video_quality="compact",
+                hw_encoder="nvenc",
+            )
+        self.assertIn("h264_nvenc", args)
+        self.assertIn("-movflags", args)
+        self.assertIn("+faststart", args)
+        vf_idx = args.index("-vf")
+        self.assertIn("bwdif=mode=0:parity=-1:deint=0", args[vf_idx + 1])
+        self.assertIn("scale=1920:1080:flags=lanczos", args[vf_idx + 1])
+
+        # HandBrake 1080p, decomb, integer -B, --optimize, subtitle flags
+        dvd_dir = Path(self.temp_dir) / "dvd_src"
+        (dvd_dir / "VIDEO_TS").mkdir(parents=True)
+        val_res = dvd_engine.HandBrakeValidationResult(
+            success=True, working_source_path=str(dvd_dir), title_count=1,
+            titles=[dvd_engine.DVDTitle(title_number=1, vts_number=1, duration=60.0)],
+        )
+        with patch.object(dvd_engine, "detect_available_hw_encoders", return_value={"hb_nvenc": False, "hb_qsv": False, "hb_vce": False}), \
+             patch.object(dvd_engine, "resolve_handbrake_job_mapping", return_value=(True, 1, None, 1, "")):
+            hb_cmd, _ = dvd_engine.prepare_dvd_handbrake_rip_job(
+                handbrake_path="HandBrakeCLI.exe",
+                dvd_source=str(dvd_dir),
+                title_dict={"title_number": 1, "aspect_ratio": "16:9"},
+                chapter_dict=None,
+                out_dir=self.temp_dir,
+                use_1080p=True,
+                audio_track={"hb_track_index": 1, "channel_count": 2},
+                val_res=val_res,
+                deinterlace="auto",
+                video_quality="balanced",
+                hw_encoder="cpu",
+                subtitle_track={"hb_track_index": 2},
+                subtitle_mode="burn",
+            )
+        self.assertIn("--comb-detect", hb_cmd)
+        self.assertIn("--decomb", hb_cmd)
+        self.assertIn("--optimize", hb_cmd)
+        self.assertIn("--allow-upscaling", hb_cmd)
+        self.assertIn("1920", hb_cmd)
+        self.assertIn("--subtitle-burned", hb_cmd)
+        b_idx = hb_cmd.index("-B")
+        self.assertEqual(hb_cmd[b_idx + 1], "192")
+
+        # Mono MP3 preservation in prepare_dvd_audio_from_video_job
+        mp3_cmd, _ = dvd_engine.prepare_dvd_audio_from_video_job(
+            ffmpeg_path=ffmpeg,
+            local_video_path=str(existing),
+            title_dict={"title_number": 1},
+            chapter_dict=None,
+            out_dir=self.temp_dir,
+            audio_format="MP3",
+            audio_track={"channel_count": 1, "channels": "1.0"},
+        )
+        self.assertNotIn("-ac", mp3_cmd)
+
+    # 4. rip_pipeline parsers & UIEventQueue
+    def test_rip_pipeline_parsers_and_coalescing_queue(self):
+        fp = rip_pipeline.parse_ffmpeg_progress("frame= 1200 fps= 60.5 q=20.0 size= 4096kB time=00:00:40.00 bitrate= 838.9kbits/s speed= 2.5x")
+        self.assertIsNotNone(fp)
+        self.assertEqual(fp.frame, 1200)
+        self.assertAlmostEqual(fp.speed, 2.5)
+        self.assertAlmostEqual(fp.time_secs, 40.0)
+
+        hbp = rip_pipeline.parse_handbrake_progress("Encoding: task 1 of 1, 55.20 % (110.4 fps, avg 98.2 fps, ETA 00h01m15s)")
+        self.assertIsNotNone(hbp)
+        self.assertAlmostEqual(hbp.pct, 55.20)
+        self.assertEqual(rip_pipeline.format_hb_eta(hbp.eta_str), "01:15")
+        self.assertEqual(rip_pipeline.format_eta(3665), "1:01:05")
+
+        uq = rip_pipeline.UIEventQueue(max_errors_per_sec=2)
+        for p in (10, 20, 30):
+            uq.push_progress({"pct": p})
+        for n in range(6):
+            uq.push_log(f"warn {n}", "warning", is_noisy_error=True)
+
+        batched_logs = []
+        progs = []
+        uq.drain(on_logs=batched_logs.extend, on_progress=progs.append)
+        self.assertEqual(len(progs), 1)
+        self.assertEqual(progs[0]["pct"], 30)
+        self.assertEqual(len(batched_logs), 2)
+
+    # 5. i18n workspace persistence round-trip
+    def test_i18n_workspace_persistence_round_trip(self):
+        cfg_file = os.path.join(self.temp_dir, "config.json")
+        with patch.object(i18n_manager.I18n, "_get_config_path", return_value=cfg_file):
+            mgr1 = i18n_manager.I18n()
+            mgr1.update_workspace_prefs(
+                output_folder="D:\\Out",
+                output_format="MOV",
+                output_mode="both",
+                audio_format="MP3",
+                use_1080p=True,
+                window_geometry="1280x800+50+50",
+                window_maximized=True,
+            )
+            mgr1.switch_deinterlace("on")
+            mgr1.switch_video_quality("balanced")
+            mgr1.switch_hw_encoder("nvenc")
+            mgr1.switch_overwrite_policy("skip")
+
+            mgr2 = i18n_manager.I18n()
+            self.assertEqual(mgr2.output_folder, "D:\\Out")
+            self.assertEqual(mgr2.output_format, "MOV")
+            self.assertEqual(mgr2.output_mode, "both")
+            self.assertEqual(mgr2.audio_format, "MP3")
+            self.assertTrue(mgr2.use_1080p)
+            self.assertEqual(mgr2.window_geometry, "1280x800+50+50")
+            self.assertTrue(mgr2.window_maximized)
+            self.assertEqual(mgr2.deinterlace, "on")
+            self.assertEqual(mgr2.video_quality, "balanced")
+            self.assertEqual(mgr2.hw_encoder, "nvenc")
+            self.assertEqual(mgr2.overwrite_policy, "skip")
+
+    # 6. VCDRipperApp headless behavior: selection, lossless WAV both-mode, skip overwrite, close guard, re-exports
+    def test_headless_app_selection_both_wav_skip_close_and_reexports(self):
+        for sym in (
+            "APP_NAME", "COLORS", "FONTS", "I18n", "i18n", "t",
+            "Tooltip", "AutoHideScrollbar", "FlatButton", "VideoCard", "LogConsole",
+            "DiscHealthModeDialog", "DiscHealthProgressDialog", "DiscHealthResultDialog",
+            "WindowsTaskbarProgress", "get_cd_drives", "detect_disc",
+        ):
+            self.assertTrue(hasattr(vcd_ripper, sym), f"Missing re-exported symbol: {sym}")
+
+        with patch("tkinter.Tk") as mock_tk:
+            app = _make_headless_app()
+            app._source_type = "DVD"
+            app._videos = [
+                {
+                    "title_number": 1,
+                    "filename": "Title_01",
+                    "duration": 100.0,
+                    "chapters_data": [
+                        {"chapter_number": 1, "duration": 60.0, "is_valid_timing": True},
+                        {"chapter_number": 2, "duration": 0.0, "is_valid_timing": False},
+                    ],
+                },
+                {
+                    "title_number": 2,
+                    "filename": "Title_02",
+                    "duration": 50.0,
+                    "chapters_data": [],
+                },
+            ]
+            app._select_all()
+            self.assertIn((0, 1), app._selected_chapters)
+            self.assertNotIn((0, 2), app._selected_chapters)
+            self.assertIn(1, app._selected_indices)
+            self.assertTrue(app._is_all_selected())
+
+            app._invert_selection()
+            self.assertNotIn((0, 1), app._selected_chapters)
+            self.assertNotIn(1, app._selected_indices)
+
+            # Close guard must block close when ripping is active and user cancels
+            app._ripping = True
+            with patch("vcd_ripper.messagebox.askyesno", return_value=False) as mock_ask:
+                app.on_close()
+                mock_ask.assert_called_once()
+            app._ripping = False
+
+            # Lossless WAV in DVD 'both' mode must NOT call prepare_dvd_audio_from_video_job
+            app._ffmpeg = "ffmpeg.exe"
+            app._handbrake = None
+            app._vcd_path.set(self.temp_dir)
+            title_with_track = {
+                "title_number": 1,
+                "filename": "Title_01",
+                "duration": 10.0,
+                "last_ripped_video_path": str(Path(self.temp_dir) / "Title_01.mp4"),
+                "audio_tracks": [{"track_id": "T01_A01", "track_number": 1, "lang": "en", "lang_name": "English"}],
+            }
+            Path(title_with_track["last_ripped_video_path"]).write_bytes(b"fake_mp4" * 1000)
+
+            with patch.object(dvd_engine, "prepare_dvd_audio_from_video_job") as mock_from_vid, \
+                 patch.object(dvd_engine, "inspect_dvd_source", return_value=MagicMock(is_accessible=True)), \
+                 patch.object(app, "_rip_done"):
+                existing_wav = Path(self.temp_dir) / "Title_01 - English Audio.wav"
+                existing_wav.write_bytes(b"RIFF" + b"\x00" * 5000)
+
+                def _fake_prep_rip(*args, **kwargs):
+                    out = str(existing_wav) if kwargs.get("audio_only") else title_with_track["last_ripped_video_path"]
+                    return (["ffmpeg.exe", "-y", out], out, None)
+
+                with patch.object(dvd_engine, "prepare_dvd_rip_job", side_effect=_fake_prep_rip) as mock_prep_rip:
+                    orig_pol = getattr(i18n_manager.i18n, "overwrite_policy", "rename")
+                    try:
+                        i18n_manager.i18n.overwrite_policy = "skip"
+                        app._rip_dvd_unified_thread([title_with_track], [], self.temp_dir, "MP4", audio_only=False, audio_format="WAV", extract_both=True)
+                    finally:
+                        i18n_manager.i18n.overwrite_policy = orig_pol
+                mock_from_vid.assert_not_called()
+                self.assertEqual(mock_prep_rip.call_count, 2)
+                queued_logs = [item[1][0] for item in list(app._ui_queue._q.queue) if item[0] == "log"]
+                self.assertTrue(any("Title_01 - English Audio.wav" in m for m in queued_logs))
+
+            mock_tk.assert_not_called()
+
+    # 7. Headless verification of DPI-aware scaling, on-demand UI drain, stable gutter, and hover deduplication
+    def test_dpi_scaling_on_demand_drain_and_ui_perf_fixes(self):
+        import inspect
+        import ui_theme
+        import ui_widgets
+
+        # (a) System DPI scale helper + scale_val behavior
+        dpi_s = ui_theme.get_system_dpi_scale()
+        self.assertGreaterEqual(dpi_s, 1.0)
+        self.assertLessEqual(dpi_s, 3.0)
+        with patch.object(ui_theme, "get_system_dpi_scale", return_value=1.5), \
+             patch.object(ui_theme, "_scale_provider", return_value=1.0):
+            self.assertEqual(ui_theme.scale_val(290), 435)
+            self.assertEqual(ui_theme.scale_val(400), 600)
+            self.assertEqual(ui_theme.scale_val(100, scale=1.25), 125)
+
+        # (b) On-demand UI queue drain stops polling when idle and runs when busy/pending
+        with patch("tkinter.Tk") as mock_tk:
+            app = _make_headless_app()
+            app.winfo_exists = MagicMock(return_value=True)
+            app.after = MagicMock(return_value="job_drain_1")
+            app._ui_drain_job = None
+            app._ripping = False
+            app._scanning = False
+
+            # Idle + empty queue -> 0 timers scheduled
+            app._drain_ui_queue()
+            app.after.assert_not_called()
+            self.assertIsNone(app._ui_drain_job)
+
+            # Ripping active -> reschedules at 33ms
+            app._ripping = True
+            app._drain_ui_queue()
+            app.after.assert_called_once_with(33, app._drain_ui_queue)
+            self.assertEqual(app._ui_drain_job, "job_drain_1")
+
+            # _schedule_ui_drain skips duplicate scheduling when job exists
+            app.after.reset_mock()
+            app._schedule_ui_drain(33)
+            app.after.assert_not_called()
+
+            # _schedule_ui_drain schedules when _ui_drain_job is None
+            app._ui_drain_job = None
+            app._schedule_ui_drain(33)
+            app.after.assert_called_once_with(33, app._drain_ui_queue)
+
+            mock_tk.assert_not_called()
+
+        # (c) WndProc ctypes hook removed from VCDRipperApp.__init__; Ctrl+V path paste present
+        init_src = inspect.getsource(vcd_ripper.VCDRipperApp.__init__)
+        self.assertNotIn("enable_win32_file_drop(", init_src)
+        self.assertIn("<Control-v>", inspect.getsource(vcd_ripper.VCDRipperApp._bind_shortcuts))
+
+        # (d) AutoHideScrollbar with stable_gutter=True keeps gutter without grid_remove/pack_forget
+        sb = ui_widgets.AutoHideScrollbar.__new__(ui_widgets.AutoHideScrollbar)
+        sb._stable_gutter = True
+        sb._mapped = False
+        sb._pack_kw = {}
+        sb._grid_kw = {}
+        sb.grid_remove = MagicMock()
+        sb.pack_forget = MagicMock()
+        with patch.object(ui_widgets.tk.Scrollbar, "set") as mock_sb_set:
+            sb.set(0.0, 1.0)
+            mock_sb_set.assert_called_once_with(0.0, 1.0)
+        sb.grid_remove.assert_not_called()
+        sb.pack_forget.assert_not_called()
+
+        # (e) VideoCard hover deduplication & bounds check on _hover_on / _hover_off
+        card = ui_widgets.VideoCard.__new__(ui_widgets.VideoCard)
+        card._selected = False
+        card._selected_chapter_count = 0
+        card._is_hovered = False
+        card.configure = MagicMock()
+        card.winfo_rootx = MagicMock(return_value=100)
+        card.winfo_rooty = MagicMock(return_value=100)
+        card.winfo_width = MagicMock(return_value=300)
+        card.winfo_height = MagicMock(return_value=80)
+
+        card._hover_on()
+        self.assertTrue(card._is_hovered)
+        card.configure.assert_called_once()
+        card.configure.reset_mock()
+        card._hover_on()
+        card.configure.assert_not_called()
+
+        # Pointer inside bounds stays hovered; outside clears hover
+        card._hover_off(MagicMock(x_root=150, y_root=120))
+        self.assertTrue(card._is_hovered)
+        card.configure.assert_not_called()
+        card._hover_off(MagicMock(x_root=50, y_root=50))
+        self.assertFalse(card._is_hovered)
+        card.configure.assert_called_once()
 
 
 if __name__ == "__main__":

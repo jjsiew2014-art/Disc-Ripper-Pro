@@ -7,6 +7,7 @@
     "about": "⚙  設定",
     "batch_rename": "✏  批次重新命名",
     "eject_disc": "⏏  退出光碟",
+    "dismount_iso": "⏏  卸載 ISO",
     "no_disc": "⏺  未偵測到光碟",
     "vcd_on": "💿  VCD 位於 {drive}:",
     "dvd_on": "📀  DVD 位於 {drive}:",
@@ -20,14 +21,21 @@
     "detect_disc": "偵測到光碟！",
     "detecting": "正在偵測光碟機...",
     "detected": "已辨識到光碟機",
-    "insert_vcd": "放入 VCD/DVD 光碟\n或點擊瀏覽",
-    "insert_disc": "放入 VCD/DVD 光碟\n或點擊瀏覽",
+    "insert_vcd": "放入 VCD/DVD 光碟\n或瀏覽資料夾 / 選擇 ISO",
+    "insert_disc": "放入 VCD/DVD 光碟\n或瀏覽資料夾 / 選擇 ISO",
     "folder_selected": "已選取光碟資料夾",
+    "mounting_iso": "正在掛載 ISO 映像檔...",
+    "iso_selected": "已掛載 ISO 映像檔",
+    "iso_label": "ISO  ({drive}:)",
     "drive_label": "光碟機  {drive}:"
   },
   "source": {
     "title": "來源",
     "browse": "瀏覽資料夾",
+    "browse_iso": "選擇 ISO 檔案",
+    "select_iso_title": "選擇 ISO 映像檔",
+    "iso_filetype": "ISO 光碟映像檔 (*.iso)",
+    "all_files": "所有檔案 (*.*)",
     "scan": "掃描光碟",
     "scan_vcd": "掃描 VCD",
     "scan_dvd": "掃描 DVD"
@@ -36,6 +44,7 @@
     "title": "選取",
     "all": "全選",
     "none": "全部取消選取",
+    "invert": "反向選取",
     "count": "已選取 {n} / {total}",
     "mode_title": "完整標題",
     "mode_chapters": "已選章節",
@@ -58,16 +67,22 @@
     "res_title": "匯出解析度：",
     "res_orig": "原始畫質",
     "res_1080p": "1440×1080 (升級至 1080p, 4:3)",
+    "res_1080p_dvd": "1080p 高畫質 (維持原始比例放大)",
     "audio_lbl": "音訊格式：",
     "wav_desc": "無損 PCM 音訊",
     "mp3_desc": "高品質壓縮音訊",
     "audio_track_lbl": "DVD 音訊軌道：",
     "target_title_lbl": "目標標題：",
-    "no_audio_tracks": "無可用音訊軌道"
+    "no_audio_tracks": "無可用音訊軌道",
+    "subtitle_lbl": "DVD 字幕：",
+    "subtitle_none": "無字幕",
+    "subtitle_soft": "內嵌軟字幕",
+    "subtitle_burn": "燒錄硬字幕"
   },
   "output": {
     "title": "輸出資料夾",
     "choose": "選擇資料夾",
+    "open_folder": "開啟輸出資料夾",
     "auto_open": "擷取完成後開啟輸出資料夾",
     "dvd_title_folder": "依 DVD 標題建立資料夾",
     "dvd_timeline": "產生章節時間軸檔案 (.txt)"
@@ -82,8 +97,9 @@
     "badge_empty": "偵測到 0 個項目",
     "badge_tracks": "偵測到 {n} 個軌道",
     "badge_titles": "偵測到 {n} 個標題",
+    "search_placeholder": "篩選標題或章節...",
     "empty_title": "未載入光碟",
-    "empty_sub": "放入光碟或瀏覽至 VCD/DVD 資料夾，然後點擊「掃描光碟」",
+    "empty_sub": "放入光碟、瀏覽至 VCD/DVD 資料夾或選擇 ISO 檔案，然後點擊「掃描光碟」",
     "scan_prog_folder": "正在掃描資料夾：{name}...",
     "scan_prog_read": "正在讀取中繼資料 ({idx}/{total})：{name}",
     "scan_prog_dvd": "正在掃描 DVD 架構：{name}...",
@@ -162,6 +178,23 @@
     "auto_tip": "自動模式：優先使用 HandBrake 掃描，必要時自動切換至 Direct IFO",
     "direct_ifo_tip": "Direct IFO 安全模式：完全略過 HandBrake 及底層 SCSI SPTI 指令",
     "handbrake_tip": "僅 HandBrake 模式：僅使用 HandBrakeCLI 掃描"
+  },
+  "settings": {
+    "deinterlace_title": "去交錯",
+    "deinterlace_auto": "自動",
+    "deinterlace_on": "永遠開啟",
+    "deinterlace_off": "關閉",
+    "quality_title": "視訊畫質",
+    "quality_high": "高品質",
+    "quality_balanced": "平衡",
+    "quality_compact": "精簡檔案",
+    "hw_encoder_title": "硬體加速",
+    "hw_cpu": "CPU (x264)",
+    "hw_auto": "自動 GPU",
+    "overwrite_title": "檔案衝突",
+    "overwrite_rename": "自動重新命名",
+    "overwrite_skip": "跳過已存在",
+    "overwrite_overwrite": "覆蓋"
   },
   "notification": {
     "title": "系統通知",
@@ -285,7 +318,14 @@
     "dvd_encrypted_msg": "此 DVD 光碟具有加密或版權保護 (CSS)。Disc Ripper Pro 不會繞過版權保護，僅支援未加密的標準 DVD-Video 光碟。",
     "btn_ok": "確定",
     "btn_eject": "退出光碟",
-    "eject_busy_msg": "目前正在進行擷取。您確定要停止擷取並退出光碟嗎？"
+    "eject_busy_msg": "目前正在進行擷取。您確定要停止擷取並退出光碟嗎？",
+    "dismount_iso_title": "卸載 ISO 映像檔？",
+    "dismount_iso_msg": "已成功擷取 {success} 個檔案！\n\n是否立即卸載 ISO 映像檔（{name}）？",
+    "done_title": "擷取完成",
+    "done_msg": "已成功擷取 {success} 個檔案！\n\n輸出路徑：\n{folder}",
+    "iso_mount_err_title": "ISO 掛載失敗",
+    "close_ripping_title": "正在進行擷取",
+    "close_ripping_msg": "目前正在進行擷取任務，您確定要停止擷取並結束程式嗎？"
   },
   "log": {
     "non_vcd_blocked": "在光碟機 {drive} 偵測到光碟，類型: {type}，已攔截處理流程。",
@@ -328,6 +368,11 @@
     "timeline_done": "已產生章節時間軸檔案：{name}",
     "timeline_no_chapters": "章節時間軸跳過（{name}）：輸出檔案中未找到章節中繼資料。",
     "timeline_ffprobe_missing": "略過產生章節時間軸：找不到 FFprobe 執行檔。",
-    "timeline_failed": "產生章節時間軸失敗（{name}）：{err}"
+    "timeline_failed": "產生章節時間軸失敗（{name}）：{err}",
+    "iso_mounting": "正在掛載 ISO 映像檔：{name} …",
+    "iso_mounted": "ISO 映像檔已掛載：{name} → {drive} ({type})",
+    "iso_dismounted": "ISO 映像檔已卸載：{name}",
+    "iso_mount_failed": "掛載 ISO 映像檔 {name} 失敗：{err}",
+    "skipped_existing": "↷  已略過已存在的檔案：{name}"
   }
 }

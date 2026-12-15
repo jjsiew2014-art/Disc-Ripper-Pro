@@ -1,6 +1,6 @@
 """
 dvd_engine.py - DVD-Video Detection, Parsing, and Extraction Backend
-Part of Disc Ripper Pro v2.0.4
+Part of Disc Ripper Pro v2.0.5
 
 Provides robust, Windows-compatible inspection of DVD-Video (VIDEO_TS) structures,
 parsing of IFO tables (VMGI and VTSI), chapter and stream discovery,
@@ -17,6 +17,7 @@ import tempfile
 import time
 import re
 import math
+import atexit
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
 from typing import Optional, List, Dict, Any, Tuple, Callable
@@ -422,12 +423,24 @@ class DVDChapter:
         }
 
 
+def _ch_get(ch: Any, key: str, default: Any = None) -> Any:
+    return ch.get(key, default) if isinstance(ch, dict) else getattr(ch, key, default)
+
+
+def _ch_set(ch: Any, key: str, val: Any) -> None:
+    if isinstance(ch, dict):
+        ch[key] = val
+    else:
+        setattr(ch, key, val)
+
+
 def validate_title_chapter_boundaries(
-    chapters: List[DVDChapter],
+    chapters: List[Any],
     title_duration: float = 0.0
 ) -> Tuple[bool, List[str]]:
     """
-    Validates chapter boundaries across an entire title:
+    Validates chapter boundaries across an entire title (supports both DVDChapter
+    objects and dict chapter entries):
     - Checks for zero or negative durations.
     - Checks for duplicate chapter numbers.
     - Checks for non-monotonic boundaries: chapter[i].start_time >= chapter[i-1].start_time.
@@ -445,45 +458,59 @@ def validate_title_chapter_boundaries(
     all_valid = True
 
     for i, c in enumerate(chapters):
+        c_num = _ch_get(c, "chapter_number", i + 1)
+        t_num = _ch_get(c, "title_number", 1)
+        c_dur = float(_ch_get(c, "duration", 0.0) or 0.0)
+        c_start = float(_ch_get(c, "start_time", 0.0) or 0.0)
+        c_end = float(_ch_get(c, "end_time", c_start + c_dur) or 0.0)
+
         # Duplicate chapter number
-        if c.chapter_number in seen_nums:
-            msg = f"Duplicate chapter number {c.chapter_number} detected in Title {c.title_number}."
+        if c_num in seen_nums:
+            msg = f"Duplicate chapter number {c_num} detected in Title {t_num}."
             issues.append(msg)
-            c.is_valid_timing = False
-            c.timing_error = msg
+            _ch_set(c, "is_valid_timing", False)
+            _ch_set(c, "timing_error", msg)
             all_valid = False
-        seen_nums.add(c.chapter_number)
+        seen_nums.add(c_num)
 
         # Zero or negative duration
-        if c.duration <= 0.0:
-            msg = f"Title {c.title_number} Chapter {c.chapter_number} has zero duration (0.0s)."
+        if c_dur <= 0.0:
+            msg = f"Title {t_num} Chapter {c_num} has zero duration (0.0s)."
             issues.append(msg)
-            c.is_valid_timing = False
-            c.timing_error = msg
+            _ch_set(c, "is_valid_timing", False)
+            _ch_set(c, "timing_error", msg)
             all_valid = False
 
         # Non-monotonic start time
-        if i > 0 and c.start_time < chapters[i - 1].start_time:
-            msg = f"Title {c.title_number} Chapter {c.chapter_number} start time ({c.start_time:.2f}s) is before Chapter {chapters[i-1].chapter_number} ({chapters[i-1].start_time:.2f}s)."
-            issues.append(msg)
-            c.is_valid_timing = False
-            c.timing_error = msg
-            all_valid = False
+        if i > 0:
+            prev_c = chapters[i - 1]
+            prev_start = float(_ch_get(prev_c, "start_time", 0.0) or 0.0)
+            prev_num = _ch_get(prev_c, "chapter_number", i)
+            if c_start < prev_start:
+                msg = f"Title {t_num} Chapter {c_num} start time ({c_start:.2f}s) is before Chapter {prev_num} ({prev_start:.2f}s)."
+                issues.append(msg)
+                _ch_set(c, "is_valid_timing", False)
+                _ch_set(c, "timing_error", msg)
+                all_valid = False
 
         # Boundary exceeding title duration
-        if title_duration > 0 and c.end_time > title_duration + 2.0:
-            gap = c.end_time - title_duration
-            msg = f"Title {c.title_number} Chapter {c.chapter_number} end time ({c.end_time:.2f}s) exceeds title duration ({title_duration:.2f}s) by {gap:.2f}s."
+        if title_duration > 0 and c_end > title_duration + 2.0:
+            gap = c_end - title_duration
+            msg = f"Title {t_num} Chapter {c_num} end time ({c_end:.2f}s) exceeds title duration ({title_duration:.2f}s) by {gap:.2f}s."
             issues.append(msg)
 
         # Gap or overlap check against previous chapter
-        if i > 0 and chapters[i - 1].is_valid_timing and c.is_valid_timing:
-            delta = abs(c.start_time - chapters[i - 1].end_time)
+        if i > 0 and _ch_get(chapters[i - 1], "is_valid_timing", True) and _ch_get(c, "is_valid_timing", True):
+            prev_c_end = float(_ch_get(chapters[i - 1], "end_time", 0.0) or 0.0)
+            delta = abs(c_start - prev_c_end)
             if delta > 1.5:
-                if c.confidence == "high":
-                    c.confidence = "medium"
+                conf = _ch_get(c, "confidence", 1.0)
+                if conf == "high":
+                    _ch_set(c, "confidence", "medium")
+                elif isinstance(conf, (int, float)) and conf >= 0.85:
+                    _ch_set(c, "confidence", 0.70)
 
-        prev_end = max(prev_end, c.end_time)
+        prev_end = max(prev_end, c_end)
 
     return all_valid, issues
 
@@ -608,18 +635,300 @@ def find_video_ts_dir(base_path: str) -> Optional[Path]:
         if child.is_dir():
             return child
 
-        # Case-insensitive child search
+        # Case-insensitive child search & flat extracted DVD folder detection
+        has_extracted_dvd_files = False
         with os.scandir(p) as it:
             for item in it:
-                if item.is_dir() and item.name.upper() == "VIDEO_TS":
-                    return Path(item.path)
+                try:
+                    upper = item.name.upper()
+                    if item.is_dir() and upper == "VIDEO_TS":
+                        return Path(item.path)
+                    if item.is_file():
+                        if (
+                            upper in ("VIDEO_TS.IFO", "VIDEO_TS.BUP")
+                            or re.match(r"^VTS_\d{2}_0\.(IFO|BUP)$", upper)
+                            or upper.endswith(".VOB")
+                        ):
+                            has_extracted_dvd_files = True
+                except OSError:
+                    pass
 
-        # Check if root contains VIDEO_TS.IFO directly
-        if (p / "VIDEO_TS.IFO").is_file() or (p / "video_ts.ifo").is_file():
+        if has_extracted_dvd_files:
             return p
     except Exception:
         pass
     return None
+
+
+_STD_DVD_VOB_SPLIT_BYTES = 1073739776  # Standard 1 GiB - 2 KiB DVD VOB segment size
+_staged_dvd_sources: Dict[str, Tuple[str, Dict[str, str]]] = {}
+
+
+def _is_optical_drive_path(path: Path) -> bool:
+    """Return True if path resides on a Windows optical drive (DRIVE_CDROM)."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        drive = os.path.splitdrive(os.path.abspath(str(path)))[0]
+        if drive:
+            root = drive if drive.endswith("\\") else f"{drive}\\"
+            return ctypes.windll.kernel32.GetDriveTypeW(root) == 5
+    except Exception:
+        pass
+    return False
+
+
+def _get_vts_ifo_cell_sectors(ifo_path: Path) -> Tuple[Optional[int], List[Tuple[int, int]]]:
+    """
+    Parse VTS_xx_0.IFO / .BUP VTS_PGCITI cell playback table to extract
+    (expected_total_vob_bytes, [(first_sector, last_sector), ...]).
+    """
+    try:
+        data = ifo_path.read_bytes()
+    except OSError:
+        return None, []
+    if len(data) < 0xD4:
+        return None, []
+    if data[:12] != b"DVDVIDEO-VTS":
+        return None, []
+
+    pgci_sector = struct.unpack(">I", data[0xCC:0xD0])[0]
+    pgci_off = pgci_sector * 2048
+    if pgci_sector == 0 or pgci_off + 8 > len(data):
+        return None, []
+
+    nr_pgcs = struct.unpack(">H", data[pgci_off:pgci_off + 2])[0]
+    cells: List[Tuple[int, int]] = []
+    max_sector = -1
+
+    for idx in range(nr_pgcs):
+        srp_off = pgci_off + 8 + idx * 8
+        if srp_off + 8 > len(data):
+            break
+        pgc_rel = struct.unpack(">I", data[srp_off + 4:srp_off + 8])[0]
+        pgc_off = pgci_off + pgc_rel
+        if pgc_off + 0xEC > len(data):
+            continue
+        n_cells = data[pgc_off + 3]
+        c_pb_rel = struct.unpack(">H", data[pgc_off + 0xE8:pgc_off + 0xEA])[0]
+        if c_pb_rel == 0:
+            continue
+        c_pb_off = pgc_off + c_pb_rel
+        for c_i in range(n_cells):
+            off = c_pb_off + c_i * 24
+            if off + 24 > len(data):
+                break
+            first_sec = struct.unpack(">I", data[off + 8:off + 12])[0]
+            last_sec = struct.unpack(">I", data[off + 20:off + 24])[0]
+            if last_sec >= first_sec:
+                cells.append((first_sec, last_sec))
+                if last_sec > max_sector:
+                    max_sector = last_sec
+
+    if max_sector < 0:
+        return None, cells
+    return (max_sector + 1) * 2048, cells
+
+
+def _check_nav_pack_at_sector(vob_paths: List[Path], sector: int) -> bool:
+    """Return True if the 2048-byte sector offset across vob_paths begins with a DVD NAV pack."""
+    byte_off = sector * 2048
+    for vpath in vob_paths:
+        try:
+            sz = vpath.stat().st_size
+        except OSError:
+            return False
+        if byte_off < sz:
+            try:
+                with open(vpath, "rb") as fh:
+                    fh.seek(byte_off)
+                    hdr = fh.read(64)
+                return len(hdr) >= 44 and hdr[:4] == b"\x00\x00\x01\xba" and b"\x00\x00\x01\xbf" in hdr
+            except OSError:
+                return False
+        byte_off -= sz
+    return False
+
+
+def resolve_vts_vob_repairs(dvd_dir: Path) -> Dict[str, Path]:
+    """
+    Detect truncated standard VOB segments that have a complete alternate file
+    in the same local folder (e.g., truncated VTS_01_2.VOB + complete VTS_01_2-2.vob).
+    Returns mapping {STANDARD_UPPER_FILENAME: alternate_Path}.
+    """
+    if not dvd_dir or not dvd_dir.is_dir() or _is_optical_drive_path(dvd_dir):
+        return {}
+
+    try:
+        entries = [e for e in dvd_dir.iterdir() if e.is_file()]
+    except OSError:
+        return {}
+
+    files_map: Dict[str, Path] = {e.name.upper(): e for e in entries}
+    std_vts: Dict[int, Dict[int, Path]] = {}
+    alt_vts: Dict[Tuple[int, int], List[Path]] = {}
+
+    for uname, fpath in files_map.items():
+        m_std = re.match(r"^VTS_(\d{2})_([1-9]\d*)\.VOB$", uname)
+        if m_std:
+            std_vts.setdefault(int(m_std.group(1)), {})[int(m_std.group(2))] = fpath
+            continue
+        m_alt = re.match(r"^VTS_(\d{2})_([1-9]\d*)(?:[-_\s(\[].+)\.VOB$", uname)
+        if m_alt:
+            alt_vts.setdefault((int(m_alt.group(1)), int(m_alt.group(2))), []).append(fpath)
+
+    if not alt_vts:
+        return {}
+
+    repairs: Dict[str, Path] = {}
+    for vts_num, seg_map in sorted(std_vts.items()):
+        if not any(vn == vts_num for vn, _ in alt_vts):
+            continue
+        ifo_path = files_map.get(f"VTS_{vts_num:02d}_0.IFO") or files_map.get(f"VTS_{vts_num:02d}_0.BUP")
+        expected_bytes, cells = _get_vts_ifo_cell_sectors(ifo_path) if ifo_path else (None, [])
+
+        seg_nums = sorted(seg_map.keys())
+        max_seg = max(seg_nums)
+        current_map = dict(seg_map)
+
+        for seg_num in seg_nums:
+            alts = alt_vts.get((vts_num, seg_num))
+            if not alts:
+                continue
+            std_path = current_map[seg_num]
+            try:
+                std_size = std_path.stat().st_size
+            except OSError:
+                continue
+
+            current_list = [current_map[s] for s in seg_nums]
+            total_std_bytes = sum(p.stat().st_size for p in current_list)
+            is_non_final = seg_num < max_seg
+            looks_truncated = (
+                (is_non_final and std_size < _STD_DVD_VOB_SPLIT_BYTES)
+                or (expected_bytes is not None and total_std_bytes < expected_bytes)
+            )
+            if not looks_truncated:
+                continue
+
+            # Sample cells (especially those after std_size) to verify NAV pack alignment
+            sample_cells: List[int] = []
+            if cells:
+                sample_cells = [cells[0][0], cells[len(cells) // 3][0], cells[(2 * len(cells)) // 3][0], cells[-1][0]]
+                sample_cells = list(dict.fromkeys(sample_cells))
+
+            std_nav_hits = sum(1 for sec in sample_cells if _check_nav_pack_at_sector(current_list, sec)) if sample_cells else 0
+
+            alts_sorted = sorted(alts, key=lambda p: p.stat().st_size, reverse=True)
+            for alt_path in alts_sorted:
+                try:
+                    alt_size = alt_path.stat().st_size
+                except OSError:
+                    continue
+                if alt_size <= std_size:
+                    continue
+
+                cand_map = dict(current_map)
+                cand_map[seg_num] = alt_path
+                cand_list = [cand_map[s] for s in seg_nums]
+                cand_total = sum(p.stat().st_size for p in cand_list)
+
+                accepted = False
+                if expected_bytes is not None:
+                    if abs(cand_total - expected_bytes) < abs(total_std_bytes - expected_bytes):
+                        if sample_cells:
+                            cand_nav_hits = sum(1 for sec in sample_cells if _check_nav_pack_at_sector(cand_list, sec))
+                            if cand_nav_hits >= std_nav_hits and cand_nav_hits > 0:
+                                accepted = True
+                        else:
+                            accepted = True
+                elif is_non_final and alt_size == _STD_DVD_VOB_SPLIT_BYTES:
+                    try:
+                        with open(alt_path, "rb") as fh:
+                            accepted = fh.read(4) == b"\x00\x00\x01\xba"
+                    except OSError:
+                        accepted = False
+
+                if accepted:
+                    repairs[std_path.name.upper()] = alt_path
+                    current_map[seg_num] = alt_path
+                    break
+
+    return repairs
+
+
+def clear_staged_dvd_sources() -> None:
+    """Remove all temporary virtual VIDEO_TS staging directories and clear related caches."""
+    for _, (stage_root, _) in list(_staged_dvd_sources.items()):
+        if stage_root and os.path.isdir(stage_root):
+            shutil.rmtree(stage_root, ignore_errors=True)
+    _staged_dvd_sources.clear()
+    clear_handbrake_validation_cache()
+    clear_dvdvideo_probe_cache()
+
+
+atexit.register(clear_staged_dvd_sources)
+
+
+def prepare_effective_dvd_source(source_path: str) -> Tuple[str, Optional[str], Dict[str, str]]:
+    """
+    If source_path is a local DVD folder with truncated VOB segments that can be
+    repaired non-destructively using alternate VOB files in the same directory,
+    construct a temporary virtual VIDEO_TS staging directory using hardlinks/symlinks
+    so libdvdread / libdvdnav / HandBrakeCLI / FFmpeg read the repaired structure
+    without modifying any user files.
+
+    Returns (effective_source_path, stage_root_or_None, {STD_NAME: ALT_NAME}).
+    """
+    if not source_path:
+        return source_path, None, {}
+    dvd_dir = find_video_ts_dir(source_path)
+    if not dvd_dir:
+        return source_path, None, {}
+
+    cache_key = os.path.normcase(os.path.abspath(source_path))
+    cached = _staged_dvd_sources.get(cache_key)
+    if cached:
+        cached_root, cached_summary = cached
+        if cached_root and os.path.isdir(os.path.join(cached_root, "VIDEO_TS")):
+            return cached_root, cached_root, dict(cached_summary)
+        _staged_dvd_sources.pop(cache_key, None)
+
+    repairs = resolve_vts_vob_repairs(dvd_dir)
+    if not repairs:
+        return source_path, None, {}
+
+    repair_summary = {std_name: alt_path.name for std_name, alt_path in repairs.items()}
+    stage_root = tempfile.mkdtemp(prefix="drp_dvd_stage_")
+    stage_video_ts = Path(stage_root) / "VIDEO_TS"
+    stage_video_ts.mkdir(parents=True, exist_ok=True)
+
+    try:
+        for entry in dvd_dir.iterdir():
+            if not entry.is_file():
+                continue
+            uname = entry.name.upper()
+            is_dvd_member = (
+                uname.endswith(".IFO")
+                or uname.endswith(".BUP")
+                or uname == "VIDEO_TS.VOB"
+                or bool(re.match(r"^VTS_\d{2}_\d+\.VOB$", uname))
+            )
+            if not is_dvd_member:
+                continue
+            src_file = repairs.get(uname, entry)
+            dst_file = stage_video_ts / uname
+            try:
+                os.link(str(src_file), str(dst_file))
+            except OSError:
+                os.symlink(str(src_file), str(dst_file))
+    except Exception:
+        shutil.rmtree(stage_root, ignore_errors=True)
+        return source_path, None, repair_summary
+
+    _staged_dvd_sources[cache_key] = (stage_root, repair_summary)
+    return stage_root, stage_root, repair_summary
 
 
 def parse_vmgi(ifo_path: str) -> Optional[List[Dict[str, Any]]]:
@@ -1171,7 +1480,8 @@ def scan_dvd_structure(
     5. Flags likely main feature title.
     6. Returns list of title dictionary objects ready for UI display.
     """
-    dvd_dir = find_video_ts_dir(source_path)
+    eff_source, _, _ = prepare_effective_dvd_source(source_path)
+    dvd_dir = find_video_ts_dir(eff_source)
     if not dvd_dir:
         return []
 
@@ -1185,6 +1495,7 @@ def scan_dvd_structure(
         return []
 
     files_map: Dict[str, Path] = {e.name.upper(): e for e in entries if e.is_file()}
+    vob_repairs = resolve_vts_vob_repairs(dvd_dir) if eff_source == source_path else {}
 
     # Group title VOB files by VTS number:
     # Key: int(vts_num), Value: list of paths sorted by segment index
@@ -1198,7 +1509,7 @@ def scan_dvd_structure(
                     vts_num = int(parts[1])
                     seg_num = int(parts[2].split(".")[0])
                     if seg_num >= 1:  # Title domain only
-                        vts_vobs.setdefault(vts_num, []).append((seg_num, path))
+                        vts_vobs.setdefault(vts_num, []).append((seg_num, vob_repairs.get(fname, path)))
                 except (ValueError, IndexError):
                     pass
 
@@ -1440,6 +1751,72 @@ def scan_dvd_structure(
             )
             titles_list.append(title_obj)
 
+    # Fallback 2: Loose .VOB files without standard VTS_xx_y naming or IFOs
+    if not titles_list:
+        all_vobs: List[Path] = []
+        for fname, v_path in sorted(files_map.items()):
+            if fname.endswith(".VOB"):
+                try:
+                    if v_path.stat().st_size > 0:
+                        all_vobs.append(v_path)
+                except OSError:
+                    pass
+        non_menu_vobs = [
+            vp for vp in all_vobs
+            if not vp.name.upper().endswith("_0.VOB") and vp.name.upper() != "VIDEO_TS.VOB"
+        ]
+        loose_vobs = non_menu_vobs or all_vobs
+        for t_idx, vob_p in enumerate(loose_vobs, start=1):
+            vob_str = str(vob_p)
+            size_mb = os.path.getsize(vob_str) / (1024 ** 2)
+            duration = 0.0
+            if ffprobe_path and not ffprobe_failed:
+                duration = probe_vob_duration(ffprobe_path, vob_str)
+                if duration <= 0:
+                    ffprobe_failed = True
+            chaps = (
+                [
+                    DVDChapter(
+                        chapter_number=1,
+                        start_time=0.0,
+                        end_time=duration,
+                        duration=duration,
+                        title_number=t_idx,
+                        name="Chapter 1",
+                        source="fallback",
+                        confidence=0.5,
+                        is_valid_timing=True,
+                    )
+                ]
+                if duration > 0
+                else []
+            )
+            titles_list.append(
+                DVDTitle(
+                    title_number=t_idx,
+                    vts_number=t_idx,
+                    ttn=1,
+                    duration=duration,
+                    chapter_count=1,
+                    chapters=[0.0],
+                    chapters_data=chaps,
+                    video_codec="MPEG-2",
+                    resolution="720×480",
+                    width=720,
+                    height=480,
+                    aspect_ratio="4:3",
+                    fps="29.97 fps",
+                    system="NTSC",
+                    audio_streams=[],
+                    audio_tracks=[],
+                    subtitle_streams=[],
+                    vob_files=[vob_str],
+                    size_mb=size_mb,
+                    name=f"Title {t_idx:02d}",
+                    custom_stem=vob_p.stem,
+                )
+            )
+
     # Enrich metadata using FFprobe on first title or available titles if streams were empty
     if ffprobe_path and titles_list and not ffprobe_failed:
         if progress_callback:
@@ -1564,11 +1941,12 @@ def check_dvdvideo_support(
     Results are cached per (ffmpeg_path, dvd_source, title_num) to avoid
     costly, repeated optical disc spin-up delays on every chapter.
     """
-    cache_key = (str(ffmpeg_path), str(dvd_source), int(title_num))
+    eff_source, _, _ = prepare_effective_dvd_source(dvd_source)
+    cache_key = (str(ffmpeg_path), str(eff_source), int(title_num))
     if cache_key in _dvdvideo_probe_cache:
         return _dvdvideo_probe_cache[cache_key]
 
-    dvd_dir = find_video_ts_dir(dvd_source)
+    dvd_dir = find_video_ts_dir(eff_source)
     candidates: List[str] = []
     if dvd_dir:
         if dvd_dir.name.upper() == "VIDEO_TS":
@@ -1576,8 +1954,8 @@ def check_dvdvideo_support(
             candidates.append(str(dvd_dir))
         else:
             candidates.append(str(dvd_dir))
-    if dvd_source and str(dvd_source) not in candidates:
-        candidates.append(str(dvd_source))
+    if eff_source and str(eff_source) not in candidates:
+        candidates.append(str(eff_source))
 
     can_use = False
     target_path = None
@@ -1609,6 +1987,159 @@ def check_dvdvideo_support(
 
 
 # ─────────────────────────────────────────────
+#  Encoding & Output Helpers (Pro Controls)
+# ─────────────────────────────────────────────
+_hw_encoders_cache: Dict[str, Dict[str, bool]] = {}
+
+
+def detect_available_hw_encoders(
+    ffmpeg_path: Optional[str] = None,
+    handbrake_path: Optional[str] = None,
+) -> Dict[str, bool]:
+    """
+    Probe available hardware H.264 encoders (NVENC / QSV / AMF) for FFmpeg
+    and HandBrakeCLI. Cached per binary pair.
+    """
+    cache_key = f"{ffmpeg_path or ''}|{handbrake_path or ''}"
+    if cache_key in _hw_encoders_cache:
+        return dict(_hw_encoders_cache[cache_key])
+
+    avail = {
+        "ff_nvenc": False, "ff_qsv": False, "ff_amf": False,
+        "hb_nvenc": False, "hb_qsv": False, "hb_amf": False,
+    }
+    if ffmpeg_path and os.path.isfile(ffmpeg_path):
+        try:
+            res = subprocess.run(
+                [ffmpeg_path, "-hide_banner", "-encoders"],
+                capture_output=True, text=True, timeout=4, **get_subprocess_kwargs()
+            )
+            txt = (res.stdout or "") + (res.stderr or "")
+            avail["ff_nvenc"] = "h264_nvenc" in txt
+            avail["ff_qsv"] = "h264_qsv" in txt
+            avail["ff_amf"] = "h264_amf" in txt
+        except Exception:
+            pass
+
+    if handbrake_path and os.path.isfile(handbrake_path):
+        try:
+            res = subprocess.run(
+                [handbrake_path, "--help"],
+                capture_output=True, text=True, timeout=4, **get_subprocess_kwargs()
+            )
+            txt = (res.stdout or "") + (res.stderr or "")
+            avail["hb_nvenc"] = "nvenc_h264" in txt
+            avail["hb_qsv"] = "qsv_h264" in txt
+            avail["hb_amf"] = "vce_h264" in txt
+        except Exception:
+            pass
+
+    avail["nvenc"] = avail["ff_nvenc"] or avail["hb_nvenc"]
+    avail["qsv"] = avail["ff_qsv"] or avail["hb_qsv"]
+    avail["amf"] = avail["ff_amf"] or avail["hb_amf"]
+    _hw_encoders_cache[cache_key] = avail
+    return dict(avail)
+
+
+def resolve_output_filepath(
+    out_dir: str,
+    out_filename: str,
+    overwrite_policy: str = "rename",
+) -> Tuple[str, bool]:
+    """
+    Resolve output file path according to overwrite_policy ('rename', 'skip', 'overwrite').
+    Returns (resolved_abs_path, should_skip).
+    """
+    norm_out_dir = os.path.normpath(os.path.abspath(out_dir))
+    base_path = os.path.normpath(os.path.abspath(os.path.join(norm_out_dir, out_filename)))
+    policy = (overwrite_policy or "rename").strip().lower()
+
+    if not os.path.exists(base_path):
+        return base_path, False
+    if policy == "overwrite":
+        return base_path, False
+    if policy == "skip":
+        return base_path, True
+
+    stem, ext = os.path.splitext(base_path)
+    idx = 1
+    while True:
+        cand = os.path.normpath(os.path.abspath(f"{stem} ({idx}){ext}"))
+        if not os.path.exists(cand):
+            return cand, False
+        idx += 1
+
+
+def _escape_concat_path(vob_path: str) -> str:
+    """Escape backslashes and single quotes for FFmpeg concat demuxer files."""
+    return str(vob_path).replace("\\", "/").replace("'", "'\\''")
+
+
+def _quality_to_crf_and_hb(video_quality: str) -> Tuple[int, int]:
+    q = (video_quality or "high").strip().lower()
+    if q == "compact":
+        return 23, 23
+    if q == "balanced":
+        return 20, 20
+    return 18, 19
+
+
+def _build_ffmpeg_mp4_codec_args(
+    ffmpeg_path: str,
+    title_dict: Dict[str, Any],
+    resolved_audio: Optional[Dict[str, Any]],
+    use_1080p: bool = False,
+    deinterlace: str = "auto",
+    video_quality: str = "high",
+    hw_encoder: str = "cpu",
+) -> List[str]:
+    video_filters: List[str] = []
+    deint = (deinterlace or "auto").strip().lower()
+    if deint == "auto":
+        video_filters.append("bwdif=mode=0:parity=-1:deint=1")
+    elif deint == "on":
+        video_filters.append("bwdif=mode=0:parity=-1:deint=0")
+
+    if use_1080p:
+        ar = title_dict.get("aspect_ratio", "4:3")
+        if ar == "16:9":
+            video_filters.append("scale=1920:1080:flags=lanczos")
+        else:
+            video_filters.append("scale=1440:1080:flags=lanczos")
+
+    filter_args = ["-vf", ",".join(video_filters)] if video_filters else []
+    ch_cnt = int(resolved_audio.get("channel_count", 2)) if resolved_audio else 2
+    is_51 = (resolved_audio.get("channels") == "5.1") if resolved_audio else False
+    a_br = "384k" if (ch_cnt > 2 or is_51) else "192k"
+    crf_val, _ = _quality_to_crf_and_hb(video_quality)
+
+    hw = (hw_encoder or "cpu").strip().lower()
+    enc_args = ["-c:v", "libx264", "-preset", "fast", "-crf", str(crf_val)]
+    if hw != "cpu":
+        avail = detect_available_hw_encoders(ffmpeg_path=ffmpeg_path)
+        order = ["nvenc", "qsv", "amf"] if hw == "auto" else [hw]
+        for cand_hw in order:
+            if cand_hw == "nvenc" and avail.get("ff_nvenc"):
+                enc_args = ["-c:v", "h264_nvenc", "-preset", "p4", "-cq", str(crf_val)]
+                break
+            if cand_hw == "qsv" and avail.get("ff_qsv"):
+                enc_args = ["-c:v", "h264_qsv", "-preset", "medium", "-global_quality", str(crf_val)]
+                break
+            if cand_hw == "amf" and avail.get("ff_amf"):
+                enc_args = ["-c:v", "h264_amf", "-quality", "balanced", "-qp_i", str(crf_val), "-qp_p", str(crf_val)]
+                break
+
+    return [
+        *filter_args,
+        *enc_args,
+        "-af", "aresample=async=1000",
+        "-c:a", "aac",
+        "-b:a", a_br,
+        "-movflags", "+faststart",
+    ]
+
+
+# ─────────────────────────────────────────────
 #  DVD Ripping Command Construction
 # ─────────────────────────────────────────────
 def prepare_dvd_rip_job(
@@ -1623,7 +2154,14 @@ def prepare_dvd_rip_job(
     temp_dir: Optional[str] = None,
     audio_track: Optional[Dict[str, Any]] = None,
     custom_output_filename: Optional[str] = None,
-    fps_mode: Optional[str] = None
+    fps_mode: Optional[str] = None,
+    force_vob_concat: bool = False,
+    deinterlace: str = "auto",
+    video_quality: str = "high",
+    hw_encoder: str = "cpu",
+    overwrite_policy: str = "rename",
+    subtitle_track: Optional[Dict[str, Any]] = None,
+    subtitle_mode: str = "none",
 ) -> Tuple[List[str], str, Optional[str]]:
     """
     Constructs an FFmpeg command and output path for ripping a single DVD title.
@@ -1668,17 +2206,15 @@ def prepare_dvd_rip_job(
         out_filename = custom_output_filename
     else:
         out_filename = f"{custom_stem}{ext}"
-    norm_out_dir = os.path.normpath(os.path.abspath(out_dir))
-    out_path = os.path.normpath(os.path.abspath(os.path.join(norm_out_dir, out_filename)))
+    out_path, _ = resolve_output_filepath(out_dir, out_filename, overwrite_policy=overwrite_policy)
 
-    # Collision avoidance
-    if os.path.exists(out_path):
-        stem, e = os.path.splitext(out_path)
-        out_path = os.path.normpath(os.path.abspath(f"{stem}_{int(time.time())}{e}"))
-
-    # Try libdvdread / dvdvideo demuxer test (cached)
-    can_use_dvdvideo, target_dvd_path = check_dvdvideo_support(ffmpeg_path, dvd_source, title_num)
-    dvd_dir = find_video_ts_dir(dvd_source)
+    eff_source, _, _ = prepare_effective_dvd_source(dvd_source)
+    # Try libdvdread / dvdvideo demuxer test (cached), unless VOB concat fallback was requested
+    if force_vob_concat:
+        can_use_dvdvideo, target_dvd_path = False, None
+    else:
+        can_use_dvdvideo, target_dvd_path = check_dvdvideo_support(ffmpeg_path, eff_source, title_num)
+    dvd_dir = find_video_ts_dir(eff_source)
 
     temp_concat_file = None
     input_args: List[str] = []
@@ -1690,19 +2226,26 @@ def prepare_dvd_rip_job(
             "-i", target_dvd_path
         ]
     else:
-        actual_vobs = vob_files
+        vob_repairs = resolve_vts_vob_repairs(dvd_dir) if dvd_dir else {}
+        actual_vobs = [str(vob_repairs.get(Path(v).name.upper(), v)) for v in vob_files] if vob_files else []
         if not actual_vobs and dvd_dir:
             vts_num = title_dict.get("vts_number", title_num)
+            dir_files = [f for f in dvd_dir.iterdir() if f.is_file()]
             cand_vobs = sorted([
-                str(f.resolve()) for f in dvd_dir.iterdir()
-                if f.name.upper().startswith(f"VTS_{vts_num:02d}_") and f.name.upper().endswith(".VOB")
-                and not f.name.upper().endswith("_0.VOB")
+                str(vob_repairs.get(f.name.upper(), f).resolve()) for f in dir_files
+                if re.match(rf"^VTS_{vts_num:02d}_[1-9]\d*\.VOB$", f.name, re.I)
             ])
             if not cand_vobs:
                 cand_vobs = sorted([
-                    str(f.resolve()) for f in dvd_dir.iterdir()
-                    if f.name.upper().startswith("VTS_") and f.name.upper().endswith(".VOB")
+                    str(vob_repairs.get(f.name.upper(), f).resolve()) for f in dir_files
+                    if re.match(r"^VTS_\d{2}_[1-9]\d*\.VOB$", f.name, re.I)
+                ])
+            if not cand_vobs:
+                cand_vobs = sorted([
+                    str(f.resolve()) for f in dir_files
+                    if f.name.upper().endswith(".VOB")
                     and not f.name.upper().endswith("_0.VOB")
+                    and f.name.upper() != "VIDEO_TS.VOB"
                 ])
             actual_vobs = cand_vobs
 
@@ -1711,8 +2254,8 @@ def prepare_dvd_rip_job(
             temp_concat_file = os.path.join(t_dir, f"dvd_concat_{title_num}_{int(time.time())}.txt")
             with open(temp_concat_file, "w", encoding="utf-8") as f:
                 for vob in actual_vobs:
-                    p_normalized = str(vob).replace("\\", "/")
-                    f.write(f"file '{p_normalized}'\n")
+                    p_escaped = _escape_concat_path(vob)
+                    f.write(f"file '{p_escaped}'\n")
 
             input_args = [
                 "-f", "concat",
@@ -1748,28 +2291,15 @@ def prepare_dvd_rip_job(
         else:
             codec_args = ["-c:v", "copy", "-c:a", "copy"]
     elif output_format in ("MP4", "MOV"):
-        video_filters: List[str] = []
-        if use_1080p:
-            # Upscale DVD (720x480 / 720x576) to 1440x1080 (4:3) or 1920x1080 (16:9)
-            ar = title_dict.get("aspect_ratio", "4:3")
-            if ar == "16:9":
-                video_filters.append("scale=1920:1080:flags=lanczos")
-            else:
-                video_filters.append("scale=1440:1080:flags=lanczos")
-
-        filter_args = ["-vf", ",".join(video_filters)] if video_filters else []
-        ch_cnt = int(resolved_audio.get("channel_count", 2)) if resolved_audio else 2
-        is_51 = (resolved_audio.get("channels") == "5.1") if resolved_audio else False
-        a_br = "384k" if (ch_cnt > 2 or is_51) else "192k"
-        codec_args = [
-            *filter_args,
-            "-c:v", "libx264",
-            "-preset", "fast",
-            "-crf", "18",
-            "-af", "aresample=async=1000",
-            "-c:a", "aac",
-            "-b:a", a_br
-        ]
+        codec_args = _build_ffmpeg_mp4_codec_args(
+            ffmpeg_path=ffmpeg_path,
+            title_dict=title_dict,
+            resolved_audio=resolved_audio,
+            use_1080p=use_1080p,
+            deinterlace=deinterlace,
+            video_quality=video_quality,
+            hw_encoder=hw_encoder,
+        )
 
     # Map video stream (if not audio-only) and selected audio stream index
     ff_stream_idx = 0
@@ -1780,6 +2310,11 @@ def prepare_dvd_rip_job(
         ff_stream_idx = int(raw_idx)
 
     map_args = ["-map", "0:v:0", "-map", f"0:a:{ff_stream_idx}"] if not audio_only else ["-map", f"0:a:{ff_stream_idx}"]
+    if not audio_only and output_format in ("MP4", "MOV") and subtitle_track and subtitle_mode == "soft":
+        sub_fmt = str(subtitle_track.get("format") or "").upper()
+        if sub_fmt not in ("VOBSUB", "DVD_SUBTITLE", "PGS"):
+            s_idx = int(subtitle_track.get("index", 0))
+            map_args.extend(["-map", f"0:s:{s_idx}?", "-c:s", "mov_text"])
 
     input_opt_args: List[str] = []
     if audio_only:
@@ -1832,7 +2367,14 @@ def prepare_dvd_chapter_rip_job(
     temp_dir: Optional[str] = None,
     audio_track: Optional[Dict[str, Any]] = None,
     custom_output_filename: Optional[str] = None,
-    fps_mode: Optional[str] = None
+    fps_mode: Optional[str] = None,
+    force_vob_concat: bool = False,
+    deinterlace: str = "auto",
+    video_quality: str = "high",
+    hw_encoder: str = "cpu",
+    overwrite_policy: str = "rename",
+    subtitle_track: Optional[Dict[str, Any]] = None,
+    subtitle_mode: str = "none",
 ) -> Tuple[List[str], str, Optional[str]]:
     """
     Constructs an FFmpeg command and output path for ripping a single DVD chapter.
@@ -1882,13 +2424,7 @@ def prepare_dvd_chapter_rip_job(
         out_filename = custom_output_filename
     else:
         out_filename = f"{out_stem}{ext}"
-    norm_out_dir = os.path.normpath(os.path.abspath(out_dir))
-    out_path = os.path.normpath(os.path.abspath(os.path.join(norm_out_dir, out_filename)))
-
-    # Collision avoidance
-    if os.path.exists(out_path):
-        stem, e = os.path.splitext(out_path)
-        out_path = os.path.normpath(os.path.abspath(f"{stem}_{int(time.time())}{e}"))
+    out_path, _ = resolve_output_filepath(out_dir, out_filename, overwrite_policy=overwrite_policy)
 
     start_time = float(chapter_dict.get("start_time", 0.0))
     duration = float(chapter_dict.get("duration", 0.0))
@@ -1902,9 +2438,13 @@ def prepare_dvd_chapter_rip_job(
     if duration < 0.5:
         raise ValueError(f"Chapter {c_num} duration ({duration:.2f}s) is too short for standalone extraction (< 0.5s)")
 
-    # Check dvdvideo demuxer with chapter support (cached per title/source)
-    can_use_dvdvideo, target_dvd_path = check_dvdvideo_support(ffmpeg_path, dvd_source, title_num, chapter_num=c_num)
-    dvd_dir = find_video_ts_dir(dvd_source)
+    eff_source, _, _ = prepare_effective_dvd_source(dvd_source)
+    # Check dvdvideo demuxer with chapter support (cached per title/source), unless VOB concat fallback requested
+    if force_vob_concat:
+        can_use_dvdvideo, target_dvd_path = False, None
+    else:
+        can_use_dvdvideo, target_dvd_path = check_dvdvideo_support(ffmpeg_path, eff_source, title_num, chapter_num=c_num)
+    dvd_dir = find_video_ts_dir(eff_source)
 
     temp_concat_file = None
     input_args: List[str] = []
@@ -1921,19 +2461,26 @@ def prepare_dvd_chapter_rip_job(
         if duration > 0:
             seek_args.extend(["-t", f"{duration:.3f}"])
     else:
-        actual_vobs = vob_files
+        vob_repairs = resolve_vts_vob_repairs(dvd_dir) if dvd_dir else {}
+        actual_vobs = [str(vob_repairs.get(Path(v).name.upper(), v)) for v in vob_files] if vob_files else []
         if not actual_vobs and dvd_dir:
             vts_num = title_dict.get("vts_number", title_num)
+            dir_files = [f for f in dvd_dir.iterdir() if f.is_file()]
             cand_vobs = sorted([
-                str(f.resolve()) for f in dvd_dir.iterdir()
-                if f.name.upper().startswith(f"VTS_{vts_num:02d}_") and f.name.upper().endswith(".VOB")
-                and not f.name.upper().endswith("_0.VOB")
+                str(vob_repairs.get(f.name.upper(), f).resolve()) for f in dir_files
+                if re.match(rf"^VTS_{vts_num:02d}_[1-9]\d*\.VOB$", f.name, re.I)
             ])
             if not cand_vobs:
                 cand_vobs = sorted([
-                    str(f.resolve()) for f in dvd_dir.iterdir()
-                    if f.name.upper().startswith("VTS_") and f.name.upper().endswith(".VOB")
+                    str(vob_repairs.get(f.name.upper(), f).resolve()) for f in dir_files
+                    if re.match(r"^VTS_\d{2}_[1-9]\d*\.VOB$", f.name, re.I)
+                ])
+            if not cand_vobs:
+                cand_vobs = sorted([
+                    str(f.resolve()) for f in dir_files
+                    if f.name.upper().endswith(".VOB")
                     and not f.name.upper().endswith("_0.VOB")
+                    and f.name.upper() != "VIDEO_TS.VOB"
                 ])
             actual_vobs = cand_vobs
 
@@ -1942,8 +2489,8 @@ def prepare_dvd_chapter_rip_job(
             temp_concat_file = os.path.join(t_dir, f"dvd_concat_{title_num}_c{c_num}_{int(time.time())}.txt")
             with open(temp_concat_file, "w", encoding="utf-8") as f:
                 for vob in actual_vobs:
-                    p_normalized = str(vob).replace("\\", "/")
-                    f.write(f"file '{p_normalized}'\n")
+                    p_escaped = _escape_concat_path(vob)
+                    f.write(f"file '{p_escaped}'\n")
 
             # Fast input-side seeking BEFORE -i
             if start_time > 0:
@@ -1987,27 +2534,15 @@ def prepare_dvd_chapter_rip_job(
         else:
             codec_args = ["-c:v", "copy", "-c:a", "copy"]
     elif output_format in ("MP4", "MOV"):
-        video_filters: List[str] = []
-        if use_1080p:
-            ar = title_dict.get("aspect_ratio", "4:3")
-            if ar == "16:9":
-                video_filters.append("scale=1920:1080:flags=lanczos")
-            else:
-                video_filters.append("scale=1440:1080:flags=lanczos")
-
-        filter_args = ["-vf", ",".join(video_filters)] if video_filters else []
-        ch_cnt = int(resolved_audio.get("channel_count", 2)) if resolved_audio else 2
-        is_51 = (resolved_audio.get("channels") == "5.1") if resolved_audio else False
-        a_br = "384k" if (ch_cnt > 2 or is_51) else "192k"
-        codec_args = [
-            *filter_args,
-            "-c:v", "libx264",
-            "-preset", "fast",
-            "-crf", "18",
-            "-af", "aresample=async=1000",
-            "-c:a", "aac",
-            "-b:a", a_br
-        ]
+        codec_args = _build_ffmpeg_mp4_codec_args(
+            ffmpeg_path=ffmpeg_path,
+            title_dict=title_dict,
+            resolved_audio=resolved_audio,
+            use_1080p=use_1080p,
+            deinterlace=deinterlace,
+            video_quality=video_quality,
+            hw_encoder=hw_encoder,
+        )
 
     ff_stream_idx = 0
     if resolved_audio:
@@ -2017,6 +2552,11 @@ def prepare_dvd_chapter_rip_job(
         ff_stream_idx = int(raw_idx)
 
     map_args = ["-map", "0:v:0", "-map", f"0:a:{ff_stream_idx}"] if not audio_only else ["-map", f"0:a:{ff_stream_idx}"]
+    if not audio_only and output_format in ("MP4", "MOV") and subtitle_track and subtitle_mode == "soft":
+        sub_fmt = str(subtitle_track.get("format") or "").upper()
+        if sub_fmt not in ("VOBSUB", "DVD_SUBTITLE", "PGS"):
+            s_idx = int(subtitle_track.get("index", 0))
+            map_args.extend(["-map", f"0:s:{s_idx}?", "-c:s", "mov_text"])
 
     input_opt_args: List[str] = []
     if audio_only:
@@ -2065,7 +2605,8 @@ def prepare_dvd_audio_from_video_job(
     out_dir: str,
     audio_format: str = "WAV",
     audio_track: Optional[Dict[str, Any]] = None,
-    custom_output_filename: Optional[str] = None
+    custom_output_filename: Optional[str] = None,
+    overwrite_policy: str = "rename",
 ) -> Tuple[List[str], str]:
     """
     Constructs an ultra-fast FFmpeg command to extract the audio track directly from an
@@ -2089,16 +2630,17 @@ def prepare_dvd_audio_from_video_job(
     else:
         out_filename = f"{out_stem}{ext}"
 
-    norm_out_dir = os.path.normpath(os.path.abspath(out_dir))
-    out_path = os.path.normpath(os.path.abspath(os.path.join(norm_out_dir, out_filename)))
-    if os.path.exists(out_path):
-        stem, e = os.path.splitext(out_path)
-        out_path = os.path.normpath(os.path.abspath(f"{stem}_{int(time.time())}{e}"))
+    out_path, _ = resolve_output_filepath(out_dir, out_filename, overwrite_policy=overwrite_policy)
 
     if audio_format == "WAV":
         codec_args = ["-vn", "-sn", "-dn", "-c:a", "pcm_s16le", "-ar", "48000"]
-    else:  # MP3
-        codec_args = ["-vn", "-sn", "-dn", "-ac", "2", "-c:a", "libmp3lame", "-q:a", "2"]
+    else:  # MP3 - downmix multi-channel (>2ch) to stereo, preserve mono/stereo
+        ch_cnt = int(audio_track.get("channel_count", 2)) if audio_track else 2
+        is_51 = (audio_track.get("channels") == "5.1") if audio_track else False
+        if ch_cnt > 2 or is_51:
+            codec_args = ["-vn", "-sn", "-dn", "-ac", "2", "-c:a", "libmp3lame", "-q:a", "2"]
+        else:
+            codec_args = ["-vn", "-sn", "-dn", "-c:a", "libmp3lame", "-q:a", "2"]
 
     cmd = [
         ffmpeg_path,
@@ -2707,7 +3249,8 @@ def validate_handbrake_source(
     if cache_key in _hb_source_validation_cache:
         return _hb_source_validation_cache[cache_key]
 
-    insp = inspect_dvd_source(source_path)
+    eff_source, _, _ = prepare_effective_dvd_source(source_path)
+    insp = inspect_dvd_source(eff_source)
     if not insp.is_accessible:
         res = HandBrakeValidationResult(
             success=False,
@@ -2736,14 +3279,14 @@ def validate_handbrake_source(
 
     # Candidate source paths: HandBrake on Windows can be picky about VIDEO_TS vs parent drive
     candidates: List[str] = []
-    dvd_dir = find_video_ts_dir(source_path)
+    dvd_dir = find_video_ts_dir(eff_source)
     if dvd_dir:
         # Candidate 1: Direct VIDEO_TS folder (e.g. E:\VIDEO_TS)
         candidates.append(str(dvd_dir))
         # Candidate 2: Parent folder / drive root (e.g. E:\)
         if dvd_dir.name.upper() == "VIDEO_TS" and dvd_dir.parent:
             candidates.append(str(dvd_dir.parent))
-    candidates.append(source_path)
+    candidates.append(eff_source)
 
     # Deduplicate while preserving candidate order
     seen = set()
@@ -3008,6 +3551,12 @@ def prepare_dvd_handbrake_rip_job(
     custom_output_filename: Optional[str] = None,
     val_res: Optional[HandBrakeValidationResult] = None,
     fps_mode: Optional[str] = None,
+    deinterlace: str = "auto",
+    video_quality: str = "high",
+    hw_encoder: str = "cpu",
+    overwrite_policy: str = "rename",
+    subtitle_track: Optional[Dict[str, Any]] = None,
+    subtitle_mode: str = "none",
 ) -> Tuple[List[str], str]:
     """
     Constructs a HandBrakeCLI command and output path for ripping a DVD title or single chapter to MP4.
@@ -3048,13 +3597,7 @@ def prepare_dvd_handbrake_rip_job(
         out_filename = custom_output_filename
     else:
         out_filename = f"{out_stem}.mp4"
-    norm_out_dir = os.path.normpath(os.path.abspath(out_dir))
-    out_path = os.path.normpath(os.path.abspath(os.path.join(norm_out_dir, out_filename)))
-
-    # Collision avoidance
-    if os.path.exists(out_path):
-        stem, e = os.path.splitext(out_path)
-        out_path = os.path.normpath(os.path.abspath(f"{stem}_{int(time.time())}{e}"))
+    out_path, _ = resolve_output_filepath(out_dir, out_filename, overwrite_policy=overwrite_policy)
 
     # Target path and index mapping
     mapped_title_num = title_num
@@ -3072,9 +3615,10 @@ def prepare_dvd_handbrake_rip_job(
         mapped_audio_idx = hb_a_idx
         target_dvd_path = val_res.working_source_path or dvd_source
     else:
-        dvd_dir = find_video_ts_dir(dvd_source)
+        eff_source, _, _ = prepare_effective_dvd_source(dvd_source)
+        dvd_dir = find_video_ts_dir(eff_source)
         # Prefer direct VIDEO_TS folder if present, as tested for HandBrake 1.11.2 on Windows
-        target_dvd_path = str(dvd_dir if dvd_dir else dvd_source)
+        target_dvd_path = str(dvd_dir if dvd_dir else eff_source)
 
     # Audio bitrate and track resolution
     resolved_audio: Optional[Dict[str, Any]] = None
@@ -3093,13 +3637,34 @@ def prepare_dvd_handbrake_rip_job(
     if resolved_audio:
         ch_cnt = int(resolved_audio.get("channel_count", 2))
         is_51 = (resolved_audio.get("channels") == "5.1" or ch_cnt > 2)
-        a_br = "384k" if is_51 else "192k"
+        a_br = "384" if is_51 else "192"
         if mapped_audio_idx is None:
             mapped_audio_idx = int(resolved_audio.get("hb_track_index") if resolved_audio.get("hb_track_index") is not None else resolved_audio.get("track_number", 1))
     else:
-        a_br = "192k"
+        a_br = "192"
         if mapped_audio_idx is None:
             mapped_audio_idx = 1
+
+    _, hb_q = _quality_to_crf_and_hb(video_quality)
+    hb_enc = "x264"
+    hb_preset_args = ["--encoder-preset", "fast"]
+    hw = (hw_encoder or "cpu").strip().lower()
+    if hw != "cpu":
+        avail = detect_available_hw_encoders(handbrake_path=handbrake_path)
+        order = ["nvenc", "qsv", "amf"] if hw == "auto" else [hw]
+        for cand_hw in order:
+            if cand_hw == "nvenc" and avail.get("hb_nvenc"):
+                hb_enc = "nvenc_h264"
+                hb_preset_args = []
+                break
+            if cand_hw == "qsv" and avail.get("hb_qsv"):
+                hb_enc = "qsv_h264"
+                hb_preset_args = []
+                break
+            if cand_hw == "amf" and avail.get("hb_amf"):
+                hb_enc = "vce_h264"
+                hb_preset_args = []
+                break
 
     cmd = [
         handbrake_path,
@@ -3112,20 +3677,33 @@ def prepare_dvd_handbrake_rip_job(
 
     cmd.extend([
         "-o", out_path,
-        "-e", "x264",
-        "-q", "20",
-        "--encoder-preset", "fast",
+        "-e", hb_enc,
+        "-q", str(hb_q),
+        *hb_preset_args,
         "-a", str(mapped_audio_idx),
         "-E", "aac",
         "-B", a_br,
+        "--optimize",
     ])
+
+    deint = (deinterlace or "auto").strip().lower()
+    if deint == "auto":
+        cmd.extend(["--comb-detect", "--decomb"])
+    elif deint == "on":
+        cmd.append("--decomb")
 
     if use_1080p:
         ar = title_dict.get("aspect_ratio", "4:3")
         if ar == "16:9":
-            cmd.extend(["-X", "1920", "-Y", "1080", "--maxWidth", "1920", "--maxHeight", "1080"])
+            cmd.extend(["-w", "1920", "-l", "1080", "--allow-upscaling"])
         else:
-            cmd.extend(["-X", "1440", "-Y", "1080", "--maxWidth", "1440", "--maxHeight", "1080"])
+            cmd.extend(["-w", "1440", "-l", "1080", "--allow-upscaling"])
+
+    if subtitle_track and subtitle_mode in ("soft", "burn"):
+        sub_idx_1 = int(subtitle_track.get("index", 0)) + 1
+        cmd.extend(["--subtitle", str(sub_idx_1)])
+        if subtitle_mode == "burn":
+            cmd.append("--subtitle-burned")
 
     f_val = (fps_mode or "Passthrough").strip().lower()
     if f_val == "cfr":
@@ -3649,7 +4227,7 @@ def scan_dvd_titles(
         if progress_callback:
             progress_callback(30, "Parsing IFO navigation tables...")
         with get_drive_io_lock():
-            return scan_dvd_structure(source_path, ffprobe_path or ffmpeg_path, progress_callback=progress_callback)
+            return scan_dvd_structure(source_path, ffprobe_path, progress_callback=progress_callback)
 
     hb = handbrake_path or find_handbrake()
     if hb and mode in ("auto", "handbrake"):
@@ -3684,7 +4262,7 @@ def scan_dvd_titles(
     if progress_callback:
         progress_callback(50, "Falling back to Direct IFO parser...")
     with get_drive_io_lock():
-        return scan_dvd_structure(source_path, ffprobe_path or ffmpeg_path, progress_callback=progress_callback)
+        return scan_dvd_structure(source_path, ffprobe_path, progress_callback=progress_callback)
 
 
 

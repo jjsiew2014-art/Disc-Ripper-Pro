@@ -63,6 +63,14 @@ bin/
 *.aac
 *.ac3
 *.flac
+*.iso
+*.vob
+*.VOB
+*.ifo
+*.IFO
+*.bup
+*.BUP
+tests/MG-7071/
 *_Chapter_Timeline.txt
 [Oo]utput/
 [Rr]ips/

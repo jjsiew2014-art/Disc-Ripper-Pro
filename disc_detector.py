@@ -1,6 +1,6 @@
 """
 disc_detector.py - Optical Drive & Filesystem Disc Type Detection
-Part of Disc Ripper Pro v2.0.4
+Part of Disc Ripper Pro v2.0.5
 
 Provides robust inspection of optical discs and browsed folders, accurately
 distinguishing between VCD, DVD-Video, Empty Drive, Blu-ray, Audio CD,
@@ -8,6 +8,7 @@ Data Discs, and Unreadable media.
 """
 
 import os
+import re
 import sys
 import ctypes
 import string
@@ -269,7 +270,11 @@ def detect_disc(path_or_drive: str) -> DiscCheckResult:
                         root_entries = None
 
                 if root_entries is None:
-                    if err_code in (21, 1112, 1117, 1785, 31, 157) or is_drive_root:
+                    if err_code in (21, 1112):
+                        return DiscCheckResult(False, "Empty Drive", "Optical drive not ready or empty")
+                    if err_code in (1117, 1785, 31, 157, 23, 110):
+                        return DiscCheckResult(False, "Unreadable Disc", f"Media read error: {os_err}")
+                    if is_drive_root:
                         return DiscCheckResult(False, "Empty Drive", "Optical drive not ready or empty")
                     return DiscCheckResult(False, "Unreadable Disc", f"Read error: {os_err}")
 
@@ -279,17 +284,18 @@ def detect_disc(path_or_drive: str) -> DiscCheckResult:
             names_map = {e.name.upper(): e for e in root_entries}
 
             # ── 1. Check DVD-Video (VIDEO_TS) ──────────────
-            dvd_video_ts = None
-            if p.name.upper() == "VIDEO_TS":
-                dvd_video_ts = p
-            elif "VIDEO_TS" in names_map and names_map["VIDEO_TS"].is_dir():
-                dvd_video_ts = names_map["VIDEO_TS"]
+            def _find_video_ts(cur_names_map):
+                if p.name.upper() == "VIDEO_TS":
+                    return p
+                if "VIDEO_TS" in cur_names_map and cur_names_map["VIDEO_TS"].is_dir():
+                    return cur_names_map["VIDEO_TS"]
+                return None
 
-            if dvd_video_ts:
+            def _inspect_video_ts(ts_dir):
                 ts_entries = {}
-                read_ts_failed = False
+                read_failed = False
                 try:
-                    with os.scandir(dvd_video_ts) as it:
+                    with os.scandir(ts_dir) as it:
                         for e in it:
                             try:
                                 if e.is_file():
@@ -297,7 +303,7 @@ def detect_disc(path_or_drive: str) -> DiscCheckResult:
                             except Exception:
                                 pass
                 except (PermissionError, OSError):
-                    read_ts_failed = True
+                    read_failed = True
 
                 has_ifo = any(k.endswith(".IFO") for k in ts_entries)
                 has_bup = any(k.endswith(".BUP") for k in ts_entries)
@@ -307,27 +313,74 @@ def detect_disc(path_or_drive: str) -> DiscCheckResult:
                     return DiscCheckResult(
                         True, "DVD-Video", "Valid DVD-Video structure with IFO and VOB files",
                         is_vcd=False, is_dvd=True
-                    )
-                elif has_vob:
+                    ), read_failed
+                if has_vob:
                     return DiscCheckResult(
                         True, "DVD-Video", "DVD-Video VOB files found",
                         is_vcd=False, is_dvd=True
-                    )
-                elif has_ifo or has_bup:
+                    ), read_failed
+                if has_ifo or has_bup:
                     return DiscCheckResult(
                         True, "DVD-Video", "DVD-Video structure found",
                         is_vcd=False, is_dvd=True
-                    )
-                elif read_ts_failed and is_drive_root:
-                    # Stale DVD-Video folder error after disc change - flush optical drive cache
+                    ), read_failed
+                return None, read_failed
+
+            dvd_video_ts = _find_video_ts(names_map)
+            if dvd_video_ts:
+                dvd_res, read_ts_failed = _inspect_video_ts(dvd_video_ts)
+                if dvd_res is not None:
+                    return dvd_res
+                if read_ts_failed and is_drive_root:
+                    # Stale DVD-Video folder error after disc change - flush optical drive cache and re-check
                     flush_optical_drive_cache(path_or_drive)
                     try:
                         refreshed = list(p.iterdir())
                         if refreshed:
                             root_entries = refreshed
                             names_map = {e.name.upper(): e for e in root_entries}
+                            refreshed_ts = _find_video_ts(names_map)
+                            if refreshed_ts:
+                                dvd_res_retry, _ = _inspect_video_ts(refreshed_ts)
+                                if dvd_res_retry is not None:
+                                    return dvd_res_retry
                     except Exception:
                         pass
+
+            # Check flat/extracted DVD-Video files directly inside root folder
+            root_file_names = set()
+            for e in root_entries:
+                try:
+                    if e.is_file():
+                        root_file_names.add(e.name.upper())
+                except (PermissionError, OSError):
+                    pass
+
+            if root_file_names:
+                has_root_vob = any(n.endswith(".VOB") for n in root_file_names)
+                has_root_ifo = any(n.endswith(".IFO") for n in root_file_names)
+                has_root_bup = any(n.endswith(".BUP") for n in root_file_names)
+                has_root_dvd_nav = (
+                    "VIDEO_TS.IFO" in root_file_names
+                    or "VIDEO_TS.BUP" in root_file_names
+                    or any(re.match(r"^VTS_\d{2}_0\.(IFO|BUP)$", n) for n in root_file_names)
+                )
+
+                if (has_root_ifo or has_root_bup) and has_root_vob:
+                    return DiscCheckResult(
+                        True, "DVD-Video", "Extracted DVD-Video folder with IFO and VOB files",
+                        is_vcd=False, is_dvd=True
+                    )
+                elif has_root_vob:
+                    return DiscCheckResult(
+                        True, "DVD-Video", "Extracted DVD-Video VOB files found",
+                        is_vcd=False, is_dvd=True
+                    )
+                elif has_root_dvd_nav:
+                    return DiscCheckResult(
+                        True, "DVD-Video", "Extracted DVD-Video IFO structure found",
+                        is_vcd=False, is_dvd=True
+                    )
 
             # ── 2. Check VCD ───────────────────────────────
             # Standard VCD track folders: MPEGAV, MPEG2
@@ -344,10 +397,6 @@ def detect_disc(path_or_drive: str) -> DiscCheckResult:
                             True, "VCD", f"Found DAT video files in {vcd_dir}",
                             is_vcd=True, is_dvd=False
                         )
-                    return DiscCheckResult(
-                        True, "VCD", f"Found {vcd_dir} directory",
-                        is_vcd=True, is_dvd=False
-                    )
 
             # Standard VCD metadata directory (White Book specification)
             if "VCD" in names_map and names_map["VCD"].is_dir():
@@ -362,10 +411,6 @@ def detect_disc(path_or_drive: str) -> DiscCheckResult:
                         True, "VCD", "Found standard VCD metadata directory",
                         is_vcd=True, is_dvd=False
                     )
-                return DiscCheckResult(
-                    True, "VCD", "Found VCD directory",
-                    is_vcd=True, is_dvd=False
-                )
 
             # Check root DAT files
             for e in root_entries:
@@ -384,7 +429,13 @@ def detect_disc(path_or_drive: str) -> DiscCheckResult:
                 return DiscCheckResult(False, "Blu-ray", "Found Blu-ray structure (BDMV)", is_vcd=False, is_dvd=False)
 
             # Audio CD (CD-DA tracks mapped as .cda files on Windows)
-            cda_files = [e for e in root_entries if e.is_file() and e.name.lower().endswith(".cda")]
+            cda_files = []
+            for e in root_entries:
+                try:
+                    if e.is_file() and e.name.lower().endswith(".cda"):
+                        cda_files.append(e)
+                except (PermissionError, OSError):
+                    pass
             if cda_files:
                 return DiscCheckResult(False, "Audio CD", f"Found {len(cda_files)} Audio CD track(s)", is_vcd=False, is_dvd=False)
 
